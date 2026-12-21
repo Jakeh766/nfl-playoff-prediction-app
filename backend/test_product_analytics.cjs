@@ -9,7 +9,11 @@ function boot(options = {}) {
   const requests = [];
   const legacy = new Map([["road-to-bowl.auth.session", "AUTH"], ["draft", "DRAFT"],
     ["pp_analytics_consent_v1", "granted"], ["rtb_visitor_id", "old"], ["rtb_session_id", "old"]]);
-  const storage = { getItem() { assert.fail("Analytics must not read browser storage"); },
+  const storage = { getItem(key) {
+      assert.equal(key, "pp_exclude_visits");
+      if (options.blocked) throw new Error("No storage");
+      return options.excluded ? "1" : null;
+    },
     setItem() { assert.fail("Analytics must not write browser identifiers"); }, removeItem(key) { legacy.delete(key); } };
   const expiredCookies = [];
   const document = { get cookie() { return "_ga=old; _ga_OLD=old; _clck=old; essential=AUTH"; },
@@ -40,6 +44,20 @@ test("product events send only coarse fields, never identifiers or auth", () => 
     assert.equal(request.credentials, "omit");
     assert.equal(request.referrerPolicy, "no-referrer");
     assert.deepEqual(Object.keys(request.headers), ["Content-Type"]);
+  }
+});
+test("the browser preference applies to product events without reading credentials", () => {
+  for (const environment of ["dev", "prod"]) {
+    const options = { environment, excluded: true };
+    const app = boot(options);
+    app.context.siteAnalytics.track("sign_in");
+    app.context.siteAnalytics.track("prediction_saved", { bracketType: "nba" });
+    assert.equal(app.requests.length, 0);
+    options.excluded = false;
+    app.context.siteAnalytics.track("group_created");
+    options.blocked = true;
+    app.context.siteAnalytics.track("account_deleted");
+    assert.deepEqual(app.payloads(), [{ event: "group_created", page: "/picks" }]);
   }
 });
 test("privacy signals, unknown environments and private pages suppress tracking", () => {

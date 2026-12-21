@@ -19,7 +19,7 @@ def reporting_resource():
 def scan_records(table, fields, deadline):
     # Read only reporting fields: no picks, passwords, invite codes or profiles.
     names = {f"#f{index}": field for index, field in enumerate(fields)}
-    arguments = {"ProjectionExpression": ", ".join(names), "ExpressionAttributeNames": names}
+    arguments = {"Select": "SPECIFIC_ATTRIBUTES", "ProjectionExpression": ", ".join(names), "ExpressionAttributeNames": names}
     for _ in range(100):
         if time.monotonic() >= deadline:
             raise RuntimeError("Season report scan exceeded its budget")
@@ -43,7 +43,7 @@ def season_key(sport, year):
     return (sport, year) if 2000 <= year <= 2200 else None
 
 
-def report(_config, _start, _end):
+def report(_config, _start, _end, *, preview_prefix=None):
     root = Path(__file__).parent
     nfl = int(os.environ.get("RESULTS_SEASON") or json.loads((root / "season_results.json").read_text())["season"])
     nba = int(json.loads((root / "nba_season.json").read_text())["season"])
@@ -54,7 +54,9 @@ def report(_config, _start, _end):
         brackets[key]  # Show current seasons even before the first saved bracket.
     resource = reporting_resource()
     deadline = time.monotonic() + 10
-    predictions = scan_records(resource.Table(os.environ["PREDICTIONS_TABLE"]),
+    prediction_table = f"{preview_prefix}-predictions" if preview_prefix else os.environ["PREDICTIONS_TABLE"]
+    group_table = f"{preview_prefix}-groups" if preview_prefix else os.environ["GROUPS_TABLE"]
+    predictions = scan_records(resource.Table(prediction_table),
                                ["profileKey", "ownerId", "sport", "season", "bracketBuilt"], deadline)
     for item in predictions:
         if item.get("bracketBuilt") is not True:
@@ -74,7 +76,7 @@ def report(_config, _start, _end):
     memberships = defaultdict(set)
     groups = {}
     scoring = {sport: {"classic": 0, "vegas": 0} for sport in ("nfl", "nba")}
-    records = scan_records(resource.Table(os.environ["GROUPS_TABLE"]),
+    records = scan_records(resource.Table(group_table),
                            ["recordType", "groupId", "sports", "scoringOption", "scoringOptions",
                             "userId", "sport", "season", "entries"], deadline)
     for item in records:

@@ -4,7 +4,8 @@
       "/leaderboard", "/leaderboard.html", "/scoring", "/scoring.html", "/privacy", "/privacy.html"]);
     const permitted = () => ["dev", "prod"].includes(window.AUTH_CONFIG?.environment) &&
       navigator.doNotTrack !== "1" && !navigator.globalPrivacyControl &&
-      pages.has(window.location.pathname) && window.location.hash !== "#toggle-goatcounter";
+      pages.has(window.location.pathname) && window.location.hash !== "#toggle-goatcounter" &&
+      localStorage.getItem("pp_exclude_visits") !== "1";
     if (!permitted()) return;
 
     // Shared pages select a sport in the URL. Emit only a fixed virtual path,
@@ -38,7 +39,7 @@
       try {
         const counter = window.goatcounter;
         const getData = counter.get_data;
-        // Retain local/frame/prerender protection without reading a storage toggle.
+        // Keep the provider's own storage toggle disabled. Only our site preference applies.
         counter.filter = () => {
           if (document.visibilityState === "prerender") return true;
           if (window.location !== window.parent.location) return true;

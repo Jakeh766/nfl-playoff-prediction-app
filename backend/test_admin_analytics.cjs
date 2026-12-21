@@ -19,14 +19,16 @@ class Element {
   get text() { return [this.textContent || "", ...this.children.map(child => child.text)].join(" "); }
 }
 function jwt(groups = ["admin"], exp = Date.now() / 1000 + 3600) {
-  return `header.${Buffer.from(JSON.stringify({ "cognito:groups": groups, exp })).toString("base64url")}.signature`;
+  return `header.${Buffer.from(JSON.stringify({ "cognito:groups": groups, exp, sub: "test-admin", username: "admin" })).toString("base64url")}.signature`;
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 async function boot(options = {}) {
   const elements = new Map(["analytics-main", "analytics-reports", "analytics-status", "analytics-access",
-    "analytics-range", "analytics-start", "analytics-end", "analytics-preset", "analytics-apply", "admin-sign-out",
+    "analytics-exclude", "analytics-exclude-label", "analytics-exclude-status",
+    "analytics-source", "analytics-range", "analytics-start", "analytics-end", "analytics-preset", "analytics-apply", "admin-sign-out",
     "analytics-tab-goatcounter", "analytics-tab-custom", "analytics-tab-seasons", "analytics-tab-search-console",
-    "analytics-environment", "analytics-coverage"]
+    "analytics-environment", "analytics-coverage", "analytics-trust", "analytics-trust-form", "analytics-password",
+    "analytics-trust-label", "analytics-trust-submit", "analytics-trust-status", "analytics-forget"]
     .map(id => [id, new Element()]));
   elements.get("analytics-main").hidden = true;
   for (const provider of ["goatcounter", "custom", "seasons", "search-console"]) {
@@ -37,6 +39,7 @@ async function boot(options = {}) {
   const session = options.noSession ? null : { accessToken: jwt(options.groups, options.exp),
     refreshToken: options.noRefresh ? "" : "refresh-token", idToken: "id-token", expiresAt: Date.now() + 3600_000 };
   const store = new Map(session ? [["road-to-bowl.auth.session", JSON.stringify(session)]] : []);
+  if (options.excluded) store.set("pp_exclude_visits", "1");
   const sessionStore = new Map();
   const storage = data => ({ getItem: key => data.get(key) || null,
     setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) });
@@ -45,11 +48,14 @@ async function boot(options = {}) {
   const listeners = {};
   const observers = [];
   const context = {
+    setTimeout(callback, delay) { options.retry = { callback, delay }; return 1; },
+    clearTimeout() { options.retry = null; },
     URLSearchParams, AbortSignal, Intl, Date, Object, atob: value => Buffer.from(value, "base64").toString("utf8"),
-    AUTH_CONFIG: { environment: options.environment || "dev", clientId: "same-existing-client", region: "us-east-1" },
+    AUTH_CONFIG: { analyticsClientId: "analytics-client", environment: options.environment || "dev", clientId: "same-existing-client", region: "us-east-1" },
     localStorage: storage(store), sessionStorage: storage(sessionStore),
     document: { getElementById: id => elements.get(id), createElement: tag => new Element(tag), createElementNS: (_ns, tag) => new Element(tag) },
-    location: { replace: url => redirects.push(url) },
+    location: { search: options.search || "", replace: url => redirects.push(url) },
+    history: { replaceState: (_state, _title, url) => { options.url = url; } },
     addEventListener: (name, callback) => { listeners[name] = callback; },
     ResizeObserver: class {
       constructor(callback) { this.callback = callback; this.disconnected = false; observers.push(this); }
@@ -60,15 +66,17 @@ async function boot(options = {}) {
       requests.push({ url, request });
       if (url.startsWith("https://cognito-idp.")) {
         return { ok: !options.refreshFails, json: async () => ({ AuthenticationResult: {
+          ...(JSON.parse(request.body).AuthFlow === "USER_PASSWORD_AUTH" ? { RefreshToken: "long-lived" } : {}),
           AccessToken: jwt(options.refreshedGroups), IdToken: "new-id-token", ExpiresIn: 3600 } }) };
       }
       const provider = url.split("?")[0].split("/").at(-1);
+      const sourceEnvironment = url.includes("preview=production") ? "prod" : options.environment || "dev";
       await options.beforeProvider?.(provider);
       const status = options.forbidden ? 403 : options.invalidRange && provider === "analytics" ? 400 : options.failedProvider === provider ? 503 : 200;
       return { status, ok: status === 200, json: async () => provider === "analytics" ?
         options.invalidRange ? { message: "Choose up to 93 days within the past year." } :
-        { providers: ["custom", "goatcounter", "seasons", "search-console"], environment: options.environment || "dev" } :
-        { provider, status: options.notConfigured === provider ? "not_configured" : "ok", metrics: [
+        { sourceEnvironment, providers: ["custom", "goatcounter", "seasons", "search-console"], environment: options.environment || "dev" } :
+        { provider, sourceEnvironment, status: options.notConfigured === provider ? "not_configured" : "ok", metrics: [
           { label: provider === "custom" ? "<img onerror=secret>" : "Visits", value: 100, format: "number" },
           { label: "CTR", value: .025, format: "percent" }], tables: [{ title: "Top pages",
           columns: [{ key: "page", label: "Page", format: "text" }], rows: [{ page: "<script>alert('private')</script>" }] }],
@@ -82,6 +90,77 @@ async function boot(options = {}) {
   await settle();
   return { elements, requests, redirects, store, listeners, context, observers };
 }
+
+test("visit exclusion belongs to the current site and survives sign-out without changing reports", async () => {
+  for (const environment of ["dev", "prod"]) {
+    const app = await boot({ environment, search: "?preview=production" });
+    const toggle = app.elements.get("analytics-exclude");
+    assert.equal(toggle.checked, false);
+    assert.equal(app.elements.get("analytics-exclude-label").textContent, environment === "dev" ? "Exclude my dev visits" : "Exclude my visits");
+    toggle.checked = true;
+    toggle.listeners.change();
+    assert.equal(app.store.get("pp_exclude_visits"), "1");
+    assert.equal(app.requests.length, 5);
+    app.elements.get("admin-sign-out").listeners.click();
+    assert.equal(app.store.get("pp_exclude_visits"), "1");
+    const restored = await boot({ environment, excluded: true });
+    const control = restored.elements.get("analytics-exclude");
+    assert.equal(control.checked, true);
+    control.checked = false;
+    control.listeners.change();
+    assert.equal(restored.store.has("pp_exclude_visits"), false);
+    restored.store.set("pp_exclude_visits", "1");
+    await restored.listeners.storage({ key: "pp_exclude_visits" });
+    assert.equal(control.checked, true);
+  }
+});
+
+test("storage errors restore the actual visit preference and explain the failure", async () => {
+  const app = await boot();
+  app.context.localStorage.setItem = () => { throw new Error("quota"); };
+  const toggle = app.elements.get("analytics-exclude");
+  toggle.checked = true;
+  toggle.listeners.change();
+  assert.equal(toggle.checked, false);
+  assert.match(app.elements.get("analytics-exclude-status").textContent, /Could not save/);
+});
+
+test("production preview is explicit, applies to all four reports and stays off the prod dashboard", async () => {
+  const options = { search: "?preview=production" };
+  const app = await boot(options);
+  const source = app.elements.get("analytics-source");
+  assert.equal(source.hidden, false);
+  assert.equal(source.value, "prod");
+  assert.equal(app.requests.length, 5);
+  assert.ok(app.requests.every(r => r.url.includes("preview=production")));
+  assert.match(app.elements.get("analytics-environment").textContent, /dev dashboard/);
+  assert.match(app.elements.get("analytics-reports").text, /production pages only/);
+  source.value = "dev";
+  await source.listeners.change();
+  assert.equal(options.url, "/admin/analytics");
+  assert.ok(app.requests.slice(5).every(r => !r.url.includes("preview")));
+  assert.doesNotMatch(app.elements.get("analytics-reports").text, /production pages only/);
+  const prod = await boot({ environment: "prod", search: "?preview=production" });
+  assert.equal(prod.elements.get("analytics-source").hidden, true);
+  assert.ok(prod.requests.every(r => !r.url.includes("preview")));
+});
+
+test("source changes discard in-flight responses and reject mislabeled data", async () => {
+  let release;
+  const options = { beforeProvider: provider => provider === "goatcounter" && new Promise(resolve => { release = resolve; }) };
+  const app = await boot(options);
+  options.beforeProvider = null;
+  options.reports = { custom: { sourceEnvironment: "dev", note: "Wrong source" } };
+  const source = app.elements.get("analytics-source");
+  source.value = "prod";
+  await source.listeners.change();
+  release();
+  await settle();
+  assert.equal(options.url, "/admin/analytics?preview=production");
+  assert.match(app.elements.get("analytics-status").textContent, /3 of 4/);
+  assert.doesNotMatch(app.elements.get("analytics-reports").text, /Wrong source/);
+  assert.match(app.elements.get("analytics-reports").text, /production pages only/);
+});
 
 test("Today preset selects the current UTC day without changing completed-day presets", async () => {
   const app = await boot();
@@ -151,6 +230,35 @@ test("expired sessions refresh through the existing client and persist the compa
   assert.equal(removed.requests.length, 1);
 });
 
+test("analytics trust is opt-in, uses its own client and survives player expiry until forgotten", async () => {
+  const app = await boot();
+  const key = "road-to-bowl.analytics.trusted";
+  const password = app.elements.get("analytics-password");
+  assert.equal(app.store.has(key), false);
+  password.value = "test-password";
+  await app.elements.get("analytics-trust-form").listeners.submit({ preventDefault() {} });
+  assert.equal(password.value, "");
+  assert.equal(JSON.parse(app.requests[5].request.body).ClientId, "analytics-client");
+  assert.equal(app.requests[6].url, "/api/admin/analytics");
+  assert.equal(app.store.get(key).includes("test-password"), false);
+  app.store.delete("road-to-bowl.auth.session");
+  app.store.set(key, JSON.stringify({ ...JSON.parse(app.store.get(key)), expiresAt: 1 }));
+  await app.elements.get("analytics-range").listeners.submit({ preventDefault() {} });
+  assert.equal(JSON.parse(app.requests[7].request.body).ClientId, "analytics-client");
+  assert.equal(app.redirects.length, 0);
+  app.elements.get("analytics-forget").listeners.click();
+  await settle();
+  assert.equal(app.store.has(key), false);
+  assert.deepEqual(app.redirects, ["/"]);
+});
+
+test("refresh interruptions preserve credentials without revealing private reports", async () => {
+  const app = await boot({ exp: 1, refreshFails: true });
+  assert.equal(app.redirects.length, 0);
+  assert.equal(app.elements.get("analytics-main").hidden, true);
+  assert.equal(app.store.size, 1);
+});
+
 test("a server 403 clears all rendered data and redirects even for a locally forged admin token", async () => {
   const app = await boot({ forbidden: true });
   assert.deepEqual(app.redirects, ["/"]);
@@ -180,6 +288,19 @@ test("rejected date updates remove stale reports and show an actionable error", 
   assert.match(app.elements.get("analytics-status").textContent, /Choose up to 93 days/);
   assert.equal(app.elements.get("analytics-apply").disabled, false);
   assert.equal(app.redirects.length, 0);
+});
+
+test("background retries update only the failed report and stop after recovery", async () => {
+  const options = { failedProvider: "goatcounter" };
+  const app = await boot(options);
+  const activity = app.elements.get("analytics-reports").children[1];
+  assert.ok(options.retry.delay >= 60000);
+  options.failedProvider = null;
+  await options.retry.callback();
+  assert.equal(app.requests.length, 6);
+  assert.match(app.requests[5].url, /goatcounter/);
+  assert.equal(activity, app.elements.get("analytics-reports").children[1]);
+  assert.match(app.elements.get("analytics-status").textContent, /4 of 4/);
 });
 
 test("one failing provider leaves other reports readable and setup states visible", async () => {
@@ -345,17 +466,42 @@ test("daily charts keep all 93 days, gaps and exact daily values without cumulat
   assert.match(nodes(section).find(node => node.className === "analytics-tooltip").text, /day-92.*1.*Daily actions/);
   assert.equal(nodes(section).filter(node => node.tag === "tbody").length, 0);
 });
+test("search opens on clicks and impressions and can compare CTR with position without refetching", async () => {
+  const columns = ["clicks", "impressions", "ctr", "position"].map(key =>
+    ({ key, label: key, format: key === "ctr" ? "percent" : "number" }));
+  const app = await boot({ reports: { "search-console": { tables: [{ title: "Daily search", chart: "trend",
+    columns: [{ key: "date", format: "text" }, ...columns],
+    rows: [{ date: "2026-10-01", clicks: 0, impressions: 200, ctr: 0.125, position: 4 }] }] } } });
+  const section = app.elements.get("analytics-reports").children[3];
+  const cards = nodes(section).filter(node => node.className === "metric-card");
+  const active = () => cards.filter(node => node["aria-pressed"] === "true").map(node => node.children[0].text);
+  assert.deepEqual(active(), ["clicks", "impressions"]);
+  cards[0].listeners.click();
+  cards[2].listeners.click();
+  cards[1].listeners.click();
+  cards[3].listeners.click();
+  assert.deepEqual(active(), ["ctr", "position"]);
+  const plot = nodes(section).find(node => node.className === "analytics-plot");
+  plot.focus();
+  assert.match(plot.text, /12.5%.*Daily ctr.*4.*Daily position/);
+  assert.equal(app.requests.length, 5);
+});
+
 test("daily metric controls change charts and never sum distinct sessions or rates", async () => {
   const app = await boot({ reports: { goatcounter: { tables: [{ title: "Daily traffic", chart: "trend", series: ["pageviews"],
     columns: [{ key: "day", label: "Day", format: "text" }, { key: "sessions", label: "Distinct sessions", format: "number" },
       { key: "pageviews", label: "Pageviews", format: "number" }],
     rows: [{ day: "2026-10-01", sessions: 2, pageviews: 3 }, { day: "2026-10-02", sessions: 2, pageviews: 4 }] }] } } });
   const section = app.elements.get("analytics-reports").children.find(node => node.dataset.provider === "goatcounter");
-  const select = nodes(section).find(node => node.tag === "select");
-  assert.equal(nodes(section).filter(node => node.tag === "figure").length, 1);
-  assert.equal(nodes(section).filter(node => node.tag === "select").length, 1);
-  assert.match(section.text, /Daily pageviews/);
-  select.value = "sessions"; select.listeners.change();
+  const cards = nodes(section).filter(node => node.className === "metric-card");
+  assert.equal(cards.length, 2);
+  assert.equal(nodes(section).filter(node => node.tag === "polyline").length, 2);
+  const plot = nodes(section).find(node => node.className === "analytics-plot");
+  plot.focus();
+  assert.match(plot.text, /2.*Daily distinct sessions.*4.*Daily pageviews/);
+  cards[1].listeners.click();
+  assert.equal(nodes(section).filter(node => node.tag === "polyline").length, 1);
+  assert.equal(cards[1]["aria-pressed"], "false");
   assert.equal(nodes(section).filter(node => node.tag === "figure").length, 1);
   assert.match(section.text, /Daily distinct sessions/);
   assert.doesNotMatch(section.text, /Cumulative/);
@@ -447,7 +593,7 @@ test("active-time estimate uses range-wide distinct sessions in dev and prod, wi
 
 test("estimate stays unavailable for missing, invalid, zero or mismatched inputs while the total remains visible", async () => {
   for (const [total, sessions, extra] of [[150, 0], [150, null], [null, 3], [150, -1], [150, 1.5],
-    [150, "3"], [-150, 3], [Infinity, 3], [150, 3, { status: "updating" }],
+    [150, "3"], [-150, 3], [Infinity, 3], [150, 3, { status: "updating" }], [150, 3, { partialRange: true }], [150, 3, { stale: true }],
     [150, 3, { range: { start: "2026-01-01", end: "2026-01-02", timezone: "UTC" } }],
     [150, 3, { range: { timezone: "local" } }]]) {
     const app = await boot({ environment: "prod", reports: {
@@ -549,7 +695,7 @@ test("charts resize with their panel, release observers on redraw and logout, an
   const observer = app.observers[0];
   observer.node.rect = { width: 320, left: 0 };
   observer.callback();
-  assert.equal(nodes(section).find(node => node.tag === "svg").viewBox, "0 0 320 244");
+  assert.equal(nodes(section).find(node => node.tag === "svg").viewBox, "0 0 320 344");
   observer.node.listeners.keydown({ key: "End", preventDefault() {} });
   assert.match(nodes(section).find(node => node.className === "analytics-tooltip").text, /25%/);
   assert.ok(nodes(section).filter(node => node.className === "analytics-axis").some(node => node.textContent === "25%"));
