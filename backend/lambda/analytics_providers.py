@@ -13,7 +13,7 @@ import re
 import sys
 from threading import Lock
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -212,24 +212,31 @@ def goatcounter(config, start, end):
             except HTTPError as error:
                 # POST must never be retried: a lost response may already have
                 # created an export and consumed the site's hourly quota.
-                if body is not None or error.code != 429 or attempt:
+                if body is not None or error.code not in {429, 502, 503, 504} or attempt:
                     raise
-                # One bounded retry also handles other reports sharing the quota.
-                # Never expose the upstream body, URL, or Authorization header.
-                time.sleep(1.05)
+            except (TimeoutError, ConnectionError, URLError):
+                if body is not None or attempt:
+                    raise
+            # One bounded retry also handles other reports sharing the quota.
+            # Never expose the upstream body, URL, or Authorization header.
+            time.sleep(1.05)
     def request(suffix):
         return api_request(f"stats/{suffix}")
-    # Only paginated endpoints accept limit; /stats/total rejects it with 400.
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        totals, hits = list(executor.map(request,
-                                        [f"total?{query}", f"hits?{query}&limit=100"]))
-    paths = [hit for hit in hits.get("hits") or []
-             if not hit.get("event") and hit.get("path") in allowed_paths]
-    events = number(totals.get("total_events", 0))
+    # The export supplies every primary metric. An unrelated stats failure
+    # must never discard a usable export or consume quota on the happy path.
     sessions, cache_seconds, traffic = goatcounter_sessions.report(settings, start, end, api_request, include_traffic=True)
     sessions["label"] = "Distinct visitors / sessions"
     # A cookieless visitor estimate is the session count, not a second person ID.
-    available = bool(traffic and traffic["covered"])
+    available = traffic is not None
+    coverage = {}
+    if available:
+        first = traffic["collectedFrom"][:10]
+        last = traffic["asOf"][:10]
+        coverage = {"trackingStart": first, "exportAsOf": traffic["asOf"],
+                    "partialRange": str(start) < first or str(end) > last}
+    elif settings.get("sessions_started_at"):
+        coverage["trackingStart"] = goatcounter_sessions.timestamp(settings["sessions_started_at"]).date().isoformat()
+        coverage["exportPending"] = cache_seconds < 900
     coverage_note = sessions["note"]
     sessions["note"] = "Cookieless short-lived estimate, not permanent people." if sessions["value"] is not None else "Individual pageviews coverage required; see definitions and coverage."
     metrics = [sessions,
@@ -249,19 +256,25 @@ def goatcounter(config, start, end):
                          ("pageviews", "Pageviews", "number"), ("cumulative", "Running pageviews", "number")], [])
         day_table.update(rows=daily, chart="trend", series=["pageviews", "cumulative"])
         tables.append(day_table)
-        if available:
-            tables.append(table("Pageviews by page", [("page", "Page", "text"), ("pageviews", "Pageviews", "number")],
+        tables.append(table("Pageviews by page", [("page", "Page", "text"), ("pageviews", "Pageviews", "number")],
                                 [{"page": page, "pageviews": count} for page, count in sorted(traffic["pages"].items(), key=lambda pair: -pair[1])]))
     # Standard stats remain useful when export coverage is absent, but must not
     # be labelled raw pageviews or site-wide distinct sessions.
     if not available:
+        # Only paginated endpoints accept limit; /stats/total rejects it with 400.
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            totals, hits = list(executor.map(request,
+                                            [f"total?{query}", f"hits?{query}&limit=100"]))
+        paths = [hit for hit in hits.get("hits") or []
+                 if not hit.get("event") and hit.get("path") in allowed_paths]
+        events = number(totals.get("total_events", 0))
         metrics.append(metric("Unique visits per page", number(totals.get("total", 0)) - events,
                               note="Fallback GoatCounter statistic: repeat loads of a page within a session count once; different pages add visits."))
         tables.append(table("Unique visits by page", [("page", "Page", "text"), ("visits", "Unique visits", "number")],
                             [{"page": (hit["path"].removeprefix("/prod") or "/") if environment == "prod" else hit["path"], "visits": number(hit["count"])} for hit in paths]))
     return {"metrics": metrics, "tables": tables,
             "note": f"GoatCounter · cookieless {environment} traffic. Distinct visitors and sessions share one short-lived estimate across public pages, not permanent people. Daily sessions deduplicate per day and must not be summed for range-wide distinct sessions. " + coverage_note,
-            "_cache_seconds": cache_seconds}
+            "_cache_seconds": cache_seconds, **coverage}
 
 
 _google_credentials = {}

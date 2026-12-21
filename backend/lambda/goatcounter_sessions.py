@@ -176,10 +176,9 @@ def report(settings, start, end, request, *, include_traffic=False):
         return finish(900)
     try:
         collected_from = timestamp(settings["sessions_started_at"])
-        covered = start >= collected_from.date()
-        if not covered:
-            result["note"] += f" Individual pageviews collection began {collected_from.isoformat()}; choose dates from {collected_from.date()} onward. Earlier site-wide counts cannot be reconstructed."
-            if not include_traffic:
+        if start < collected_from.date():
+            result["note"] += f" Tracking began {collected_from.isoformat()}. Earlier site-wide counts cannot be reconstructed."
+            if end < collected_from.date() or not include_traffic:
                 return finish(900)
         snapshot = export_snapshot(settings.get("site", "predictplayoffs"), request)
         if snapshot is None:
@@ -189,12 +188,15 @@ def report(settings, start, end, request, *, include_traffic=False):
         if as_of < collected_from:
             result["note"] += " The shared export predates this environment's collection. Its next hourly refresh will include new views."
             return finish(60)
+        if start > as_of.date():
+            result["note"] += " This export predates the selected range."
+            return finish(60)
         traffic = traffic_counts(compressed, start, end, collected_from, rows, environment=os.environ.get("ENVIRONMENT", "dev"))
-        traffic.update(covered=covered, collectedFrom=collected_from.isoformat(), asOf=as_of.isoformat())
-        result["value"] = traffic["sessions"] if covered else None
+        traffic.update(collectedFrom=collected_from.isoformat(), asOf=as_of.isoformat())
+        result["value"] = traffic["sessions"]
         result["note"] += (f" Export requested {as_of.isoformat()}; refreshed at most hourly. "
                            "New pageviews can take a few minutes to reach an export. Events and identified bots excluded.")
-        if start == collected_from.date():
+        if start <= collected_from.date():
             result["note"] += f" Initial collection day is partial, starting {collected_from.isoformat()}."
         if end >= as_of.date():
             result["note"] += " Current-day data is incomplete."

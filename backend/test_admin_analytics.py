@@ -145,6 +145,26 @@ class AdminTests(unittest.TestCase):
             settings.assert_called_once()
             adapter.assert_called_once()
 
+    def test_last_good_report_is_private_bounded_and_exact_range_only(self):
+        adapter = Mock(side_effect=[{"metrics": [{"value": 8}]}, TimeoutError(), TimeoutError(), TimeoutError()])
+        with patch.object(admin, "settings", return_value={}), patch.dict(admin.PROVIDERS, goatcounter=adapter):
+            request = event("goatcounter")
+            first = json.loads(admin.handler(request, None)["body"])
+            item = next(iter(self.cache.items.values()))
+            item["freshUntil"] = 0
+            stale = json.loads(admin.handler(request, None)["body"])
+            self.assertTrue(stale["stale"])
+            self.assertEqual(stale["fetchedAt"], first["fetchedAt"])
+            self.assertEqual(stale["metrics"], first["metrics"])
+            self.assertEqual(admin.handler(event("goatcounter", ["member"]), None)["statusCode"], 403)
+            other = event("goatcounter")
+            other["queryStringParameters"]["start"] = other["queryStringParameters"]["end"]
+            self.assertEqual(json.loads(admin.handler(other, None)["body"])["status"], "unavailable")
+            item["freshUntil"] = 0
+            stale["fetchedAt"] = "2000-01-01T00:00:00+00:00"
+            item["report"] = json.dumps(stale)
+            self.assertEqual(json.loads(admin.handler(request, None)["body"])["status"], "unavailable")
+
     def test_season_failure_logs_only_allowlisted_diagnostics(self):
         class Denied(Exception):
             response = {"Error": {"Code": "AccessDeniedException", "Message": "SECRET invite user"}}

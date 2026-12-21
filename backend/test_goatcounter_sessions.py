@@ -202,6 +202,19 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(binary)
         return export([row(), row(path="/privacy", session=SESSION_B)])
 
+    def test_partial_range_uses_only_measured_days_and_skips_stats(self):
+        def api(url, token, body=None):
+            return self.request(url.split("/api/v0/")[1], body=body)
+        with patch.object(providers, "http_json", side_effect=api) as reads, \
+                patch.object(providers, "http_export", return_value=self.request("export/123/download", binary=True)):
+            report = providers.goatcounter({"goatcounter": {**SETTINGS, "token": "test"}},
+                                           date(2026, 10, 4), END)
+        self.assertEqual(reads.call_count, 2)
+        self.assertTrue(report["partialRange"])
+        self.assertEqual(report["trackingStart"], "2026-10-05")
+        self.assertEqual([m["value"] for m in report["metrics"][:2]], [2, 2])
+        self.assertEqual([r["pageviews"] for r in report["tables"][0]["rows"]], [None, 2, 0])
+
     def test_shared_hourly_export_reused_for_different_ranges_only_aggregates_returned(self):
         request = Mock(side_effect=self.request)
         report, ttl = sessions.report(SETTINGS, START, END, request)
@@ -293,6 +306,13 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[0] == "export" for call in request.call_args_list), 1)
         self.assertTrue(all(call.args == ("shared-metadata",) for call in table.call_args_list))
         self.assertNotIn("PRIVATE", json.dumps([dev_traffic, prod_traffic]))
+
+    def test_export_before_first_requested_day_cannot_claim_zero_views(self):
+        tomorrow = date(2026, 10, 7)
+        result, ttl, traffic = sessions.report(SETTINGS, tomorrow, tomorrow, self.request, include_traffic=True)
+        self.assertIsNone(result["value"])
+        self.assertIsNone(traffic)
+        self.assertEqual(ttl, 60)
 
     def test_export_before_new_production_collection_is_pending_not_zero(self):
         with patch.dict(os.environ, {"ENVIRONMENT": "prod"}):
