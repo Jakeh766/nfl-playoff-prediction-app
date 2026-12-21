@@ -45,9 +45,10 @@ function setPredictionEditingLocked(locked, message = "") {
 }
 
 function renderPredictionCountdown() {
-  if (!state.predictionWindow || !elements.kickoffCountdown) return;
+  if (!state.predictionWindow) return;
 
   if (state.predictionWindow.devNflUnlocked) {
+    if (!elements.kickoffCountdown) return;
     elements.kickoffCountdown.classList.add("dev-unlocked");
     elements.kickoffCountdownLabel.textContent = "DEV BRACKETS OPEN";
     elements.devUnlockHeadline.classList.remove("hidden");
@@ -60,6 +61,15 @@ function renderPredictionCountdown() {
   const lockTime = new Date(state.predictionWindow.lockAt).getTime();
   const now = Date.now() + state.predictionClockOffset;
   const remaining = Math.max(0, lockTime - now);
+  // The editor shares the deadline, but only the homepage has a countdown.
+  if (!remaining) {
+    clearInterval(predictionCountdownTimer);
+    if (!state.predictionsLocked) {
+      state.predictionWindow.locked = true;
+      setPredictionEditingLocked(true, "The regular season has started. Saved brackets are now read-only.");
+    }
+  }
+  if (!elements.kickoffCountdown) return;
   const totalSeconds = Math.floor(remaining / 1000);
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -70,11 +80,6 @@ function renderPredictionCountdown() {
   elements.countdownHours.textContent = String(hours).padStart(2, "0");
   elements.countdownMinutes.textContent = String(minutes).padStart(2, "0");
   elements.countdownSeconds.textContent = String(seconds).padStart(2, "0");
-
-  if (!remaining && !state.predictionsLocked) {
-    state.predictionWindow.locked = true;
-    setPredictionEditingLocked(true, "The regular season has started. Saved brackets are now read-only.");
-  }
 
   elements.countdownStatus.textContent = remaining
     ? "Finish and save your bracket before the season starts."
@@ -111,7 +116,7 @@ async function initializePredictionWindow() {
     );
     renderPredictionCountdown();
     clearInterval(predictionCountdownTimer);
-    if (!windowState.devNflUnlocked) {
+    if (!windowState.devNflUnlocked && !windowState.locked) {
       predictionCountdownTimer = setInterval(renderPredictionCountdown, 1000);
     }
   } catch (error) {

@@ -180,6 +180,20 @@ test("locking restores the persisted bracket, preserves its timestamp, and keeps
   assert.equal(calls.length, 0);
 });
 
+test("a picks page left open locks at the deadline without a homepage countdown", () => {
+  const { sandbox, state, record, share } = boot();
+  state.predictionWindow = { lockAt: new Date(Date.now() - 1000).toISOString(), devNflUnlocked: true };
+  state.predictionClockOffset = 0;
+  state.picks.superBowl = "Three";
+  sandbox.renderPredictionCountdown();
+  assert.equal(state.predictionsLocked, false);
+  state.predictionWindow.devNflUnlocked = false;
+  sandbox.renderPredictionCountdown();
+  assert.equal(state.predictionsLocked, true);
+  assert.equal(state.picks.superBowl, record.picks.superBowl);
+  assert.equal(share.disabled, false);
+});
+
 test("a saved prediction loaded after the deadline replaces any earlier local draft", async () => {
   const { sandbox, state, share, record } = boot();
   state.savedPrediction = null;
