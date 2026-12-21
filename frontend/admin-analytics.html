@@ -38,6 +38,10 @@
             <option value="dev">Dev data</option>
             <option value="prod">Production data</option>
           </select>
+          <label class="visit-switch" title="Skip future traffic, active time and activity events in this browser, even when signed out. Season totals are unchanged.">
+            <input id="analytics-exclude" type="checkbox" role="switch" aria-describedby="analytics-exclude-note" autocomplete="off" disabled />
+            <span id="analytics-exclude-label">Exclude my visits</span>
+          </label>
           <details id="analytics-trust" hidden>
             <summary id="analytics-trust-label">Trust this device</summary>
             <div class="trust-panel">
@@ -52,6 +56,8 @@
           </details>
         </div>
       </div>
+      <p id="analytics-exclude-note" class="analytics-sr-only">Applies to future visits from this browser on this site, even when signed out. Season totals and Google Search are unchanged.</p>
+      <p id="analytics-exclude-status" class="visit-status" role="status"></p>
       <div class="analytics-toolbar">
         <form id="analytics-range" class="analytics-range" aria-label="Report date range">
           <label>Range<select id="analytics-preset"><option value="today">Today (UTC)</option><option value="7">Last 7 days</option><option value="28" selected>Last 28 days</option><option value="90">Last 90 days</option><option value="custom">Custom dates</option></select></label>

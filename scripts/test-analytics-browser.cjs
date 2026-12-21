@@ -63,12 +63,19 @@ const server = http.createServer((request, response) => {
         return route.fulfill({ json: body });
       });
       await context.addInitScript(() => {
+        if (location.pathname !== "/admin/analytics") return;
         const token = `header.${btoa(JSON.stringify({ "cognito:groups": ["admin"], exp: Date.now() / 1000 + 3600 }))}.signature`;
         localStorage.setItem("road-to-bowl.auth.session", JSON.stringify({ accessToken: token, expiresAt: Date.now() + 3600000 }));
       });
       await page.goto(`http://127.0.0.1:${server.address().port}/admin/analytics`);
       await page.waitForFunction(() => document.querySelector("#analytics-reports").getAttribute("aria-busy") === "false");
       await page.evaluate(() => document.fonts.ready);
+      const exclude = page.getByRole("switch", { name: "Exclude my dev visits" });
+      assert.equal(await exclude.isChecked(), false);
+      await exclude.focus();
+      await exclude.press("Space");
+      assert.equal(await exclude.isChecked(), true);
+      assert.match(await page.locator("#analytics-exclude-status").innerText(), /even when signed out/);
       assert.equal(requests.length, 5);
       for (const provider of ["goatcounter", "custom", "seasons", "search-console"]) {
         await page.locator(`#analytics-tab-${provider}`).click();
@@ -115,6 +122,40 @@ const server = http.createServer((request, response) => {
       await page.locator("#analytics-apply").click();
       await page.waitForFunction(() => document.querySelector("#analytics-reports").getAttribute("aria-busy") === "false");
       assert.equal(requests.length, 10);
+      assert.equal(await exclude.isChecked(), true);
+      await page.reload();
+      await exclude.waitFor({ state: "visible" });
+      assert.equal(await exclude.isChecked(), true);
+      await exclude.click();
+      assert.equal(await exclude.isChecked(), false);
+      if (name === "desktop") {
+        // Sign out into a local public page with the real collectors. Intercept
+        // every measurement so this test cannot contribute to live reports.
+        const measurements = [];
+        await page.route("https://gc.zgo.at/count.js", route => {
+          measurements.push("provider");
+          return route.fulfill({ contentType: "application/javascript", body: "" });
+        });
+        await page.route("**/api/analytics", route => {
+          measurements.push("event");
+          return route.fulfill({ status: 202, body: "" });
+        });
+        await page.route(new URL("/", page.url()).href, route => route.fulfill({
+          contentType: "text/html",
+          body: `<script>window.AUTH_CONFIG = { environment: "dev", activeEngagementEnabled: true };</script>
+            <script src="/goatcounter.js"></script><script src="/monitoring.js"></script>
+            <script src="/engagement.js"></script>`,
+        }));
+        await exclude.click();
+        await page.locator("#admin-sign-out").click();
+        await page.waitForURL(new URL("/", page.url()).href);
+        await page.evaluate(() => {
+          if (localStorage.getItem("road-to-bowl.auth.session")) throw new Error("Still signed in");
+          window.siteAnalytics.track("sign_in");
+          window.dispatchEvent(new Event("pagehide"));
+        });
+        assert.deepEqual(measurements, []);
+      }
       assert.deepEqual(errors, []);
       await context.close();
       console.log(`Analytics ${name}: layout, charts, tabs, search and date refresh passed`);

@@ -18,6 +18,36 @@
   const apply = document.getElementById("analytics-apply");
   const source = document.getElementById("analytics-source");
   const dev = window.AUTH_CONFIG?.environment === "dev";
+  const exclusionKey = "pp_exclude_visits";
+  const exclusion = document.getElementById("analytics-exclude");
+  const exclusionStatus = document.getElementById("analytics-exclude-status");
+  document.getElementById("analytics-exclude-label").textContent = dev ? "Exclude my dev visits" : "Exclude my visits";
+  function showExclusion() {
+    try {
+      exclusion.checked = localStorage.getItem(exclusionKey) === "1";
+      exclusion.disabled = false;
+      exclusionStatus.textContent = "";
+    } catch {
+      exclusion.disabled = true;
+      exclusionStatus.textContent = "Browser storage is unavailable. Visit tracking is paused.";
+    }
+  }
+  exclusion.addEventListener("change", () => {
+    const requested = exclusion.checked;
+    try {
+      if (requested) localStorage.setItem(exclusionKey, "1");
+      else localStorage.removeItem(exclusionKey);
+      showExclusion();
+      if (exclusion.disabled) return;
+      if (exclusion.checked !== requested) throw new Error("Preference was not saved");
+      exclusionStatus.textContent = requested
+        ? `Future ${dev ? "dev " : ""}visits from this browser are excluded, even when signed out. Season totals are unchanged.`
+        : "Visit exclusion is off. Browser privacy settings still apply.";
+    } catch {
+      showExclusion();
+      if (!exclusion.disabled) exclusionStatus.textContent = "Could not save this setting. Check browser storage and try again.";
+    }
+  });
   source.value = dev && new URLSearchParams(window.location.search).get("preview") === "production" ? "prod" : "dev";
   const order = ["goatcounter", "custom", "seasons", "search-console"];
   const tabs = order.map(provider => document.getElementById(`analytics-tab-${provider}`));
@@ -744,6 +774,7 @@
         throw new Error("Could not verify the selected data source.");
       }
       source.hidden = !dev;
+      showExclusion();
       const production = expectedSource === "prod";
       coverage.goatcounter = production ? ["Production traffic", "GoatCounter · production pages only"] : ["Dev traffic", "GoatCounter"];
       coverage.custom = [production ? "Production activity" : "Dev activity", "First-party AWS"];
@@ -829,6 +860,7 @@
     }
   });
   window.addEventListener("storage", async event => {
+    if (event.key === exclusionKey || event.key === null) showExclusion();
     if (event.key === sessionKey || event.key === trustKey || event.key === null) {
       if (denied) return;
       try {

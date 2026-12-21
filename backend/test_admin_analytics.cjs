@@ -24,6 +24,7 @@ function jwt(groups = ["admin"], exp = Date.now() / 1000 + 3600) {
 const settle = () => new Promise(resolve => setImmediate(resolve));
 async function boot(options = {}) {
   const elements = new Map(["analytics-main", "analytics-reports", "analytics-status", "analytics-access",
+    "analytics-exclude", "analytics-exclude-label", "analytics-exclude-status",
     "analytics-source", "analytics-range", "analytics-start", "analytics-end", "analytics-preset", "analytics-apply", "admin-sign-out",
     "analytics-tab-goatcounter", "analytics-tab-custom", "analytics-tab-seasons", "analytics-tab-search-console",
     "analytics-environment", "analytics-coverage", "analytics-trust", "analytics-trust-form", "analytics-password",
@@ -38,6 +39,7 @@ async function boot(options = {}) {
   const session = options.noSession ? null : { accessToken: jwt(options.groups, options.exp),
     refreshToken: options.noRefresh ? "" : "refresh-token", idToken: "id-token", expiresAt: Date.now() + 3600_000 };
   const store = new Map(session ? [["road-to-bowl.auth.session", JSON.stringify(session)]] : []);
+  if (options.excluded) store.set("pp_exclude_visits", "1");
   const sessionStore = new Map();
   const storage = data => ({ getItem: key => data.get(key) || null,
     setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) });
@@ -88,6 +90,40 @@ async function boot(options = {}) {
   await settle();
   return { elements, requests, redirects, store, listeners, context, observers };
 }
+
+test("visit exclusion belongs to the current site and survives sign-out without changing reports", async () => {
+  for (const environment of ["dev", "prod"]) {
+    const app = await boot({ environment, search: "?preview=production" });
+    const toggle = app.elements.get("analytics-exclude");
+    assert.equal(toggle.checked, false);
+    assert.equal(app.elements.get("analytics-exclude-label").textContent, environment === "dev" ? "Exclude my dev visits" : "Exclude my visits");
+    toggle.checked = true;
+    toggle.listeners.change();
+    assert.equal(app.store.get("pp_exclude_visits"), "1");
+    assert.equal(app.requests.length, 5);
+    app.elements.get("admin-sign-out").listeners.click();
+    assert.equal(app.store.get("pp_exclude_visits"), "1");
+    const restored = await boot({ environment, excluded: true });
+    const control = restored.elements.get("analytics-exclude");
+    assert.equal(control.checked, true);
+    control.checked = false;
+    control.listeners.change();
+    assert.equal(restored.store.has("pp_exclude_visits"), false);
+    restored.store.set("pp_exclude_visits", "1");
+    await restored.listeners.storage({ key: "pp_exclude_visits" });
+    assert.equal(control.checked, true);
+  }
+});
+
+test("storage errors restore the actual visit preference and explain the failure", async () => {
+  const app = await boot();
+  app.context.localStorage.setItem = () => { throw new Error("quota"); };
+  const toggle = app.elements.get("analytics-exclude");
+  toggle.checked = true;
+  toggle.listeners.change();
+  assert.equal(toggle.checked, false);
+  assert.match(app.elements.get("analytics-exclude-status").textContent, /Could not save/);
+});
 
 test("production preview is explicit, applies to all four reports and stays off the prod dashboard", async () => {
   const options = { search: "?preview=production" };

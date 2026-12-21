@@ -45,6 +45,18 @@ body[data-page="admin-analytics"] .primary-nav a[aria-current="page"] { color: v
 .analytics-guide { position: relative; margin-left: auto; color: var(--muted); }
 .analytics-guide p, .trust-panel { position: absolute; z-index: 9; right: 0; top: 100%; width: min(340px, calc(100vw - 40px)); margin: 0; padding: 16px 20px; background: var(--card); color: var(--text); border: 1px solid var(--field-border); border-radius: 12px; box-shadow: 0 12px 32px rgb(20 40 70 / 15%); }
 .analytics-account { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.visit-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; color: var(--text); font: 600 13px var(--body); }
+.visit-switch input { appearance: none; width: 36px; height: 21px; min-height: 0; margin: 0; padding: 3px; border: 0; border-radius: 20px; background: #64748b; cursor: pointer; }
+.visit-switch input::before { content: ""; display: block; width: 15px; height: 15px; border-radius: 50%; background: white; }
+.visit-switch input:checked { background: #215bcc; }
+.visit-switch input:checked::before { transform: translateX(15px); }
+.visit-switch input:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+.visit-status { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.visit-status:empty { display: none; }
+@media (forced-colors: active) {
+  .visit-switch input { appearance: auto; }
+  .visit-switch input::before { display: none; }
+}
 #analytics-source { width: auto; appearance: auto; border: 1px solid var(--field-border); border-radius: 8px; padding: 8px 10px; font: 600 13px var(--body); color: var(--text); background: var(--card); cursor: pointer; }
 #analytics-source[data-preview="true"] { border-color: var(--link); color: var(--link); }
 @media (max-width: 540px) {
@@ -209,6 +221,7 @@ button.metric-card[aria-pressed="true"] span::before { content: "✓"; }
   .metric-card:last-child:nth-child(3) { grid-column: 1/-1; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .metric-card:last-child:nth-child(3) strong { font-size: 17px; margin: 0; }
   .analytics-account { width: 100%; justify-content: space-between; gap: 6px; }
+  .visit-switch { order: 1; flex-basis: 100%; }
   .analytics-trend .analytics-axis { font-size: 10px; }
   .analytics-guide summary, .analytics-account summary { font-size: 11px; }
   .analytics-status { font-size: 11px; margin-left: auto; }

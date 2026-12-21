@@ -120,6 +120,20 @@ appear as GoatCounter receives views and refreshes its hourly session export.
 
 ## Collection and interpretation
 
+Admins can turn on **Exclude my dev visits** on dev or **Exclude my visits**
+on production. The preference applies to everyone using that browser profile
+on the current origin, including signed-out visits. Dev's production preview
+still controls dev visits only. Repeat on each browser and site as needed.
+Sign-out and forgetting a trusted device leave the preference intact.
+Turning the switch off or clearing site data removes it.
+
+Only the dashboard writes the local preference (`pp_exclude_visits=1`).
+Public pages check it before loading GoatCounter or sending pageviews,
+product activity and active time. Blocked storage suppresses collection.
+Open tabs running this version discard pending active time on exclusion.
+The setting leaves historical data, saved records, Seasons and Google Search
+unchanged. It never sends a browser identifier or the preference to the API.
+
 There are no analytics cookies, localStorage/sessionStorage identifiers, consent
 state, banners or opt-in controls. A targeted public-page migration expires legacy
 analytics cookies and removes only the old analytics consent/visitor/session keys.
