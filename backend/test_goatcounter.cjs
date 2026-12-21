@@ -28,7 +28,8 @@ function boot(options = {}) {
     localStorage: {
       getItem(key) {
         storageReads.push(key);
-        return null;
+        if (options.blocked) throw new Error("No storage");
+        return options.excluded ? "1" : null;
       },
       setItem() { assert.fail("GoatCounter must not create browser identifiers"); },
     },
@@ -85,7 +86,24 @@ function assertSafeRequest(app, expectedPath) {
   assert.equal(app.images.length, 0);
 }
 
-test("GoatCounter starts without browser storage", () => {
+test("excluded browsers skip the provider and delayed pageviews also check the preference", () => {
+  for (const environment of ["dev", "prod"]) {
+    for (const options of [{ excluded: true }, { blocked: true }]) {
+      const app = boot({ config: { environment }, ...options });
+      assert.equal(app.scripts.length, 0);
+      assert.equal(app.requests.length, 0);
+    }
+    const options = { config: { environment }, visibility: "hidden" };
+    const app = boot(options);
+    app.load();
+    options.excluded = true;
+    app.context.document.visibilityState = "visible";
+    app.listeners.get("visibilitychange")();
+    assert.equal(app.requests.length, 0);
+  }
+});
+
+test("GoatCounter reads only the local exclusion preference", () => {
   for (const environment of ["dev", "prod"]) {
     const app = boot({ config: { environment } });
     assert.equal(app.scripts.length, 1);
@@ -95,11 +113,11 @@ test("GoatCounter starts without browser storage", () => {
     assert.equal(app.scripts[0].referrerPolicy, "no-referrer");
     assert.equal(app.context.goatcounter.no_onload, true);
     assert.equal(app.context.goatcounter.no_events, true);
-    assert.deepEqual(app.storageReads, []);
+    assert.deepEqual(app.storageReads, ["pp_exclude_visits"]);
     app.load();
     assertSafeRequest(app, environment === "prod" ? "/prod/nfl/picks" : "/nfl/picks");
     assert.equal(new URL(app.requests[0].url).searchParams.get("r"), "https://dev.example.com");
-    assert.deepEqual(app.storageReads, []);
+    assert.deepEqual(app.storageReads, ["pp_exclude_visits", "pp_exclude_visits"]);
   }
 });
 
@@ -120,7 +138,7 @@ test("shared pages record only the displayed NFL or NBA sport, including aliases
       const app = boot({ url: `https://dev.example.com${route}?${query}#private` });
       app.load();
       assertSafeRequest(app, `/${sport}${route.replace(/\.html$/, "")}`);
-      assert.deepEqual(app.storageReads, []);
+      assert.deepEqual(app.storageReads, ["pp_exclude_visits", "pp_exclude_visits"]);
     }
   }
 });
