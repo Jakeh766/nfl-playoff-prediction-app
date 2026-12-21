@@ -326,6 +326,7 @@ test("share analytics ignore all supplied identifiers and respect privacy signal
     const payloads = [];
     const sandbox = { location: { pathname: "/groups", hostname: "example.com" },
       AUTH_CONFIG: { environment: "dev" }, navigator: { globalPrivacyControl: blocked },
+      localStorage: { getItem: () => null },
       document: { cookie: "" }, fetch: async (_url, options) => payloads.push(JSON.parse(options.body)) };
     sandbox.window = sandbox;
     vm.runInNewContext(source, sandbox);

@@ -18,7 +18,7 @@ function boot(options = {}) {
   const requests = [];
   const logs = [];
   const context = vm.createContext({
-    AUTH_SESSION_KEY: "road-to-bowl.auth.session", localStorage: storage(values),
+    TRUSTED_ANALYTICS_KEY: "road-to-bowl.analytics.trusted", AUTH_SESSION_KEY: "road-to-bowl.auth.session", localStorage: storage(values),
     sessionStorage: storage(legacyValues), Date, atob,
     console: { warn: (...args) => logs.push(args), error: (...args) => logs.push(args) },
     authConfig: () => ({ cognitoEndpoint: "https://cognito-idp.us-east-1.amazonaws.com", clientId: "test-client" }),
@@ -73,6 +73,13 @@ test("malformed stored sessions and JWTs never put parser input into logs", () =
   app.context.decodeJwtPayload("header." + Buffer.from('{"TOKEN-MARKER":').toString("base64") + ".sig");
   assert.doesNotMatch(JSON.stringify(app.logs), /TOKEN-MARKER|SyntaxError/);
   assert.equal(app.values.size, 0);
+});
+
+test("network interruptions keep the saved session for a later refresh", async () => {
+  const app = boot({ failFetch: true });
+  app.context.saveAuthSession({ access_token: "expired-access", refresh_token: "refresh", expires_in: -1 });
+  await assert.rejects(app.context.getValidAccessToken(), /connection/);
+  assert.equal(app.context.loadAuthSession().refreshToken, "refresh");
 });
 
 test("provider responses are not rendered and failed refresh clears local credentials", async () => {

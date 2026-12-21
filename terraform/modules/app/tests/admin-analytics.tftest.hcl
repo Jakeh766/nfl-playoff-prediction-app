@@ -59,6 +59,23 @@ variables {
 
 run "dev_admin_resources" {
   command = plan
+  assert {
+    condition = (
+      aws_lambda_function.backend.environment[0].variables.ADMIN_PREVIEW_PREFIX == "nfl-playoff-predictor" &&
+      length(jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement) == 4 &&
+      jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[0].Action == ["logs:StartQuery"] &&
+      jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[0].Resource[0] == "arn:aws:logs:us-east-1:123456789012:log-group:/aws/lambda/nfl-playoff-predictor-backend" &&
+      jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[1].Action == ["dynamodb:GetItem"] &&
+      jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[1].Condition["ForAllValues:StringLike"]["dynamodb:LeadingKeys"] == ["engagement:v1:????-??"] &&
+      alltrue([for i, table in ["groups", "predictions"] :
+        jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[i + 2].Resource == "arn:aws:dynamodb:us-east-1:123456789012:table/nfl-playoff-predictor-${table}" &&
+        jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[i + 2].Action == ["dynamodb:Scan"] &&
+        jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[i + 2].Condition.StringEquals["dynamodb:Select"] == "SPECIFIC_ATTRIBUTES" &&
+        !contains(jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[i + 2].Condition["ForAllValues:StringEquals"]["dynamodb:Attributes"], "picks")
+      ])
+    )
+    error_message = "Dev preview must limit production reads to backend logs, monthly engagement counters and projected reporting fields."
+  }
   override_resource {
     target          = aws_dynamodb_table.admin_analytics_cache[0]
     override_during = plan
@@ -81,7 +98,7 @@ run "dev_admin_resources" {
   assert {
     condition = alltrue([
       for route in aws_apigatewayv2_route.admin_analytics :
-      route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.cognito.id
+      route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.analytics.id
     ]) && length(aws_apigatewayv2_route.admin_analytics) == 2
     error_message = "Every dev admin analytics route must also require JWT authentication."
   }
@@ -93,9 +110,13 @@ run "dev_admin_resources" {
       jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")).activeEngagementEnabled &&
       contains(keys(aws_s3_object.frontend), "engagement.js") &&
       aws_lambda_function.backend.environment[0].variables.ADMIN_ANALYTICS_CACHE_TABLE == aws_dynamodb_table.admin_analytics_cache[0].name &&
+      aws_cognito_user_pool_client.browser.refresh_token_validity == 7 &&
+      aws_cognito_user_pool_client.analytics.refresh_token_validity == 90 &&
+      length(aws_apigatewayv2_authorizer.cognito.jwt_configuration[0].audience) == 1 &&
+      aws_lambda_function.backend.environment[0].variables.ADMIN_TRUSTED_CLIENT_ID == aws_cognito_user_pool_client.analytics.id &&
       aws_lambda_function.backend.environment[0].variables.ADMIN_COGNITO_CLIENT_ID == aws_cognito_user_pool_client.browser.id &&
       contains(keys(aws_s3_object.frontend_pages), "admin/analytics") &&
-      toset(keys(jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")))) == toset(["environment", "clientId", "region", "activeEngagementEnabled"])
+      toset(keys(jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")))) == toset(["environment", "clientId", "analyticsClientId", "region", "activeEngagementEnabled"])
     )
     error_message = "Dev data and client must remain separate; only public auth fields may reach the browser."
   }
@@ -103,6 +124,10 @@ run "dev_admin_resources" {
 
 run "prod_admin_resources" {
   command = plan
+  assert {
+    condition     = length(aws_iam_role_policy.analytics_preview) == 0 && !contains(keys(aws_lambda_function.backend.environment[0].variables), "ADMIN_PREVIEW_PREFIX")
+    error_message = "Production cannot enable the dev preview."
+  }
   override_resource {
     target          = aws_dynamodb_table.groups
     override_during = plan
@@ -131,9 +156,9 @@ run "prod_admin_resources" {
   assert {
     condition = alltrue([
       for route in aws_apigatewayv2_route.admin_analytics :
-      route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.cognito.id
+      route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.analytics.id
     ]) && length(aws_apigatewayv2_route.admin_analytics) == 2
-    error_message = "Every production admin analytics route must require the existing Cognito JWT authorizer."
+    error_message = "Every production admin analytics route must require the analytics JWT authorizer."
   }
   assert {
     condition = (
@@ -142,7 +167,7 @@ run "prod_admin_resources" {
       contains(keys(aws_s3_object.frontend), "admin-analytics.css") &&
       strcontains(local.content_security_policy, "https://predictplayoffs.goatcounter.com") &&
       strcontains(local.content_security_policy, "https://gc.zgo.at") &&
-      toset(keys(jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")))) == toset(["environment", "clientId", "region", "activeEngagementEnabled"])
+      toset(keys(jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")))) == toset(["environment", "clientId", "analyticsClientId", "region", "activeEngagementEnabled"])
     )
     error_message = "Production must permit the guarded GoatCounter collector without exposing provider config."
   }
@@ -155,6 +180,10 @@ run "prod_admin_resources" {
       aws_lambda_function.backend.environment[0].variables.PREDICTIONS_TABLE == "nfl-playoff-predictor-predictions" &&
       aws_lambda_function.backend.environment[0].variables.GROUPS_TABLE == "nfl-playoff-predictor-groups" &&
       aws_lambda_function.backend.environment[0].variables.ADMIN_COGNITO_ISSUER == "https://cognito-idp.us-east-1.amazonaws.com/${aws_cognito_user_pool.users.id}" &&
+      aws_cognito_user_pool_client.browser.refresh_token_validity == 7 &&
+      aws_cognito_user_pool_client.analytics.refresh_token_validity == 90 &&
+      length(aws_apigatewayv2_authorizer.cognito.jwt_configuration[0].audience) == 1 &&
+      aws_lambda_function.backend.environment[0].variables.ADMIN_TRUSTED_CLIENT_ID == aws_cognito_user_pool_client.analytics.id &&
       aws_lambda_function.backend.environment[0].variables.ADMIN_COGNITO_CLIENT_ID == aws_cognito_user_pool_client.browser.id
     )
     error_message = "Runtime reports and IAM must point only to production data, cache, pool, and client."

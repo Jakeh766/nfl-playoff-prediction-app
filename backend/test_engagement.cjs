@@ -30,7 +30,11 @@ function boot(options = {}) {
   Object.assign(window, { location: url, AUTH_CONFIG: { environment: options.environment || "dev",
     activeEngagementEnabled: "activeEngagementEnabled" in options ? options.activeEngagementEnabled : true } });
   const context = { window, document, navigator, URL, performance: { now: () => time },
-    localStorage: storage, sessionStorage: storage,
+    localStorage: { getItem(key) {
+      assert.equal(key, "pp_exclude_visits");
+      if (options.blocked) throw new Error("No storage");
+      return options.excluded ? "1" : null;
+    } }, sessionStorage: storage,
     setInterval(callback, interval) { assert.equal(interval, 5000); timer = callback; nextTick = time + interval; return 1; },
     clearInterval() { timer = null; },
     fetch(url, request) { requests.push({ url, request, body: JSON.parse(request.body) }); return options.failFetch ? Promise.reject(new Error("offline")) : Promise.resolve({ status: 202 }); },
@@ -46,7 +50,33 @@ function boot(options = {}) {
   };
 }
 
-test("automatic collection on configured public dev and prod pages only, with no consent UI or storage", () => {
+test("browser exclusion discards unsent time, including in other tabs and on restore", () => {
+  for (const environment of ["dev", "prod"]) {
+    for (const settings of [{ excluded: true }, { blocked: true }]) {
+      const app = boot({ environment, ...settings });
+      app.advance(60_000);
+      assert.equal(app.requests.length, 0);
+    }
+    const options = { environment };
+    const app = boot(options);
+    app.advance(20_000);
+    options.excluded = true;
+    app.window.fire("storage", { key: "pp_exclude_visits", newValue: "1" });
+    app.window.fire("pageshow", { persisted: true });
+    app.advance(60_000);
+    assert.equal(app.requests.length, 0);
+    options.excluded = false;
+    app.window.fire("storage", { key: "pp_exclude_visits", newValue: null });
+    app.advance(30_000);
+    assert.equal(app.total(), 30_000);
+    app.advance(10_000);
+    options.excluded = true;
+    app.window.fire("pagehide");
+    assert.equal(app.total(), 30_000);
+  }
+});
+
+test("automatic collection on configured public dev and prod pages only, with no consent UI", () => {
   for (const environment of ["dev", "prod"]) {
     const app = boot({ environment }); app.advance(30_000);
     assert.equal(app.requests.length, 1);

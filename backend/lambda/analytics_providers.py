@@ -13,7 +13,7 @@ import re
 import sys
 from threading import Lock
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -85,9 +85,9 @@ def safe_source(value):
     return re.split(r"[?#]", value)[0][:200]
 
 
-def cloudwatch_query(query, start, end):
+def cloudwatch_query(query, start, end, *, log_group=None):
     client = boto3.client("logs")
-    query_id = client.start_query(logGroupName=os.environ["ADMIN_ANALYTICS_LOG_GROUP"],
+    query_id = client.start_query(logGroupName=log_group or os.environ["ADMIN_ANALYTICS_LOG_GROUP"],
         startTime=int(datetime.combine(start, datetime.min.time(), timezone.utc).timestamp()),
         endTime=int(datetime.combine(end + timedelta(days=1), datetime.min.time(), timezone.utc).timestamp()),
         queryString=query, limit=3000)["queryId"]
@@ -114,15 +114,16 @@ ACTIVITY = [("sign_in", "Sign-ins"), ("account_created", "Accounts created"),
 BRACKET_EVENTS = {"bracket_created", "bracket_completed", "prediction_saved"}
 
 
-def custom(_config, start, end):
-    environment = os.environ.get("ENVIRONMENT")
+def custom(_config, start, end, *, preview_prefix=None):
+    environment = "prod" if preview_prefix else os.environ.get("ENVIRONMENT")
     if environment not in {"dev", "prod"}:
         raise ValueError("Invalid analytics environment")
     # One bounded aggregate query, never individual log records or identifiers.
     query = (f'filter type = "site_analytics" and environment = "{environment}" '
              '| stats count(*) as count by datefloor(@timestamp, 1d) as day, event, '
              'coalesce(bracketType, "unknown") as bracketType | sort day asc')
-    rows = cloudwatch_query(query, start, end)
+    log_group = f"/aws/lambda/{preview_prefix}-backend" if preview_prefix else None
+    rows = cloudwatch_query(query, start, end, log_group=log_group)
     daily = {str(start + timedelta(days=i)): {key: 0 for key, _ in ACTIVITY}
              for i in range((end - start).days + 1)}
     bracket_totals = {kind: {key: 0 for key in BRACKET_EVENTS} for kind in ("nfl", "nba", "unknown")}
@@ -147,7 +148,8 @@ def custom(_config, start, end):
         engagement_note = "Active-time collection is disabled. Product activity remains available."
     else:
         try:
-            active = engagement.report(start, end)
+            active = (engagement.report(start, end, table_name=f"{preview_prefix}-admin-analytics-cache")
+                      if preview_prefix else engagement.report(start, end))
         except Exception:
             # A counter read failure must not hide product activity or leak errors.
             active = {"value": None, "daily": {}, "rows": []}
@@ -179,8 +181,8 @@ def custom(_config, start, end):
             "note": f"AWS · {environment}. Browser-reported successful actions, not database totals or a conversion funnel. Group joins and invite joins are separate. Created brackets are built brackets. Older bracket events without a type remain historical / unknown. Deletions and type breakdowns begin with this release. GPC/DNT suppress collection."}
 
 
-def goatcounter(config, start, end):
-    environment = os.environ.get("ENVIRONMENT")
+def goatcounter(config, start, end, *, preview_prefix=None):
+    environment = "prod" if preview_prefix else os.environ.get("ENVIRONMENT")
     allowed_paths = goatcounter_sessions.public_paths(environment)
     settings = config.get("goatcounter", {})
     token, site = settings.get("token"), settings.get("site", "predictplayoffs")
@@ -188,6 +190,12 @@ def goatcounter(config, start, end):
         raise NotConfigured()
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", site):
         raise ValueError("Invalid GoatCounter site")
+    if preview_prefix:
+        if site != "predictplayoffs":
+            raise ValueError("Invalid production GoatCounter site")
+        # The shared site's production collection began later than dev's.
+        # Copy the settings so warm Lambda invocations retain the dev cutoff.
+        settings = {**settings, "sessions_started_at": "2026-10-08T19:55:05+00:00"}
     base = f"https://{site}.goatcounter.com/api/v0"
     # Explicit path filters apply to totals AND fallback tables. Never use the
     # shared site's unfiltered total, which includes the other environment.
@@ -212,24 +220,32 @@ def goatcounter(config, start, end):
             except HTTPError as error:
                 # POST must never be retried: a lost response may already have
                 # created an export and consumed the site's hourly quota.
-                if body is not None or error.code != 429 or attempt:
+                if body is not None or error.code not in {429, 502, 503, 504} or attempt:
                     raise
-                # One bounded retry also handles other reports sharing the quota.
-                # Never expose the upstream body, URL, or Authorization header.
-                time.sleep(1.05)
+            except (TimeoutError, ConnectionError, URLError):
+                if body is not None or attempt:
+                    raise
+            # One bounded retry also handles other reports sharing the quota.
+            # Never expose the upstream body, URL, or Authorization header.
+            time.sleep(1.05)
     def request(suffix):
         return api_request(f"stats/{suffix}")
-    # Only paginated endpoints accept limit; /stats/total rejects it with 400.
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        totals, hits = list(executor.map(request,
-                                        [f"total?{query}", f"hits?{query}&limit=100"]))
-    paths = [hit for hit in hits.get("hits") or []
-             if not hit.get("event") and hit.get("path") in allowed_paths]
-    events = number(totals.get("total_events", 0))
-    sessions, cache_seconds, traffic = goatcounter_sessions.report(settings, start, end, api_request, include_traffic=True)
+    # The export supplies every primary metric. An unrelated stats failure
+    # must never discard a usable export or consume quota on the happy path.
+    sessions, cache_seconds, traffic = goatcounter_sessions.report(
+        settings, start, end, api_request, include_traffic=True, environment=environment)
     sessions["label"] = "Distinct visitors / sessions"
     # A cookieless visitor estimate is the session count, not a second person ID.
-    available = bool(traffic and traffic["covered"])
+    available = traffic is not None
+    coverage = {}
+    if available:
+        first = traffic["collectedFrom"][:10]
+        last = traffic["asOf"][:10]
+        coverage = {"trackingStart": first, "exportAsOf": traffic["asOf"],
+                    "partialRange": str(start) < first or str(end) > last}
+    elif settings.get("sessions_started_at"):
+        coverage["trackingStart"] = goatcounter_sessions.timestamp(settings["sessions_started_at"]).date().isoformat()
+        coverage["exportPending"] = cache_seconds < 900
     coverage_note = sessions["note"]
     sessions["note"] = "Cookieless short-lived estimate, not permanent people." if sessions["value"] is not None else "Individual pageviews coverage required; see definitions and coverage."
     metrics = [sessions,
@@ -249,19 +265,25 @@ def goatcounter(config, start, end):
                          ("pageviews", "Pageviews", "number"), ("cumulative", "Running pageviews", "number")], [])
         day_table.update(rows=daily, chart="trend", series=["pageviews", "cumulative"])
         tables.append(day_table)
-        if available:
-            tables.append(table("Pageviews by page", [("page", "Page", "text"), ("pageviews", "Pageviews", "number")],
+        tables.append(table("Pageviews by page", [("page", "Page", "text"), ("pageviews", "Pageviews", "number")],
                                 [{"page": page, "pageviews": count} for page, count in sorted(traffic["pages"].items(), key=lambda pair: -pair[1])]))
     # Standard stats remain useful when export coverage is absent, but must not
     # be labelled raw pageviews or site-wide distinct sessions.
     if not available:
+        # Only paginated endpoints accept limit; /stats/total rejects it with 400.
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            totals, hits = list(executor.map(request,
+                                            [f"total?{query}", f"hits?{query}&limit=100"]))
+        paths = [hit for hit in hits.get("hits") or []
+                 if not hit.get("event") and hit.get("path") in allowed_paths]
+        events = number(totals.get("total_events", 0))
         metrics.append(metric("Unique visits per page", number(totals.get("total", 0)) - events,
                               note="Fallback GoatCounter statistic: repeat loads of a page within a session count once; different pages add visits."))
         tables.append(table("Unique visits by page", [("page", "Page", "text"), ("visits", "Unique visits", "number")],
                             [{"page": (hit["path"].removeprefix("/prod") or "/") if environment == "prod" else hit["path"], "visits": number(hit["count"])} for hit in paths]))
     return {"metrics": metrics, "tables": tables,
             "note": f"GoatCounter · cookieless {environment} traffic. Distinct visitors and sessions share one short-lived estimate across public pages, not permanent people. Daily sessions deduplicate per day and must not be summed for range-wide distinct sessions. " + coverage_note,
-            "_cache_seconds": cache_seconds}
+            "_cache_seconds": cache_seconds, **coverage}
 
 
 _google_credentials = {}
@@ -299,19 +321,20 @@ def google_token():
     return credentials.token
 
 
-def search_console(config, start, end):
+def search_console(config, start, end, *, preview_prefix=None):
+    production = bool(preview_prefix) or os.environ.get("ENVIRONMENT") == "prod"
     site = config.get("search_console", {}).get("site_url")
     if not site:
         raise NotConfigured()
     if not (site.startswith("sc-domain:") or site.startswith("https://")):
         raise ValueError("Invalid Search Console property")
-    if os.environ.get("ENVIRONMENT") == "prod" and site not in {
+    if production and site not in {
             "sc-domain:predictplayoffs.com", "https://predictplayoffs.com/"}:
         raise ValueError("Invalid production Search Console property")
     token = google_token()
     url = f"https://www.googleapis.com/webmasters/v3/sites/{quote(site, safe='')}/searchAnalytics/query"
     base = {"startDate": str(start), "endDate": str(end), "type": "web", "dataState": "final"}
-    if os.environ.get("ENVIRONMENT") == "prod":
+    if production:
         # Domain properties include subdomains. Every production query is
         # constrained to the public production hosts, including totals.
         base["dimensionFilterGroups"] = [{"groupType": "and", "filters": [{

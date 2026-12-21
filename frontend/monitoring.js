@@ -5,7 +5,8 @@
       window.location.pathname.replace(/\.html$/, "");
     const pages = new Set(["/", "/nba", "/leaderboard", "/picks", "/scoring", "/privacy", "/groups"]);
     const permitted = () => ["dev", "prod"].includes(config.environment) && pages.has(page) &&
-      navigator.doNotTrack !== "1" && !navigator.globalPrivacyControl;
+      navigator.doNotTrack !== "1" && !navigator.globalPrivacyControl &&
+      localStorage.getItem("pp_exclude_visits") !== "1";
     if (["dev", "prod"].includes(config.environment) && pages.has(page)) {
       // One-way migration: remove only legacy analytics data, never auth/drafts.
       for (const store of ["localStorage", "sessionStorage"]) {

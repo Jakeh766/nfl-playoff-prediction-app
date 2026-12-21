@@ -11,9 +11,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/styles.css?v=68" />
-    <link rel="stylesheet" href="/admin-analytics.css?v=8" />
+    <link rel="stylesheet" href="/admin-analytics.css?v=9" />
     <script src="/auth-config.js" defer></script>
-    <script src="/admin-analytics.js?v=10" defer></script>
+    <script src="/admin-analytics.js?v=11" defer></script>
   </head>
   <body data-page="admin-analytics">
     <a class="analytics-skip" href="#analytics-main">Skip to analytics</a>
@@ -31,9 +31,33 @@
     <p class="analytics-access" id="analytics-access" role="status">Checking administrator access…</p>
     <main id="analytics-main" class="analytics-main" hidden>
       <div class="analytics-heading">
-        <div><h1>Analytics</h1><p>Explore visits, product activity and search performance.</p></div>
-        <span id="analytics-environment" class="analytics-environment">Private dashboard</span>
+        <h1>Analytics</h1>
+        <div class="analytics-account">
+          <span id="analytics-environment" class="analytics-environment">Private dashboard</span>
+          <select id="analytics-source" aria-label="Dashboard data source" hidden>
+            <option value="dev">Dev data</option>
+            <option value="prod">Production data</option>
+          </select>
+          <label class="visit-switch" title="Skip future traffic, active time and activity events in this browser, even when signed out. Season totals are unchanged.">
+            <input id="analytics-exclude" type="checkbox" role="switch" aria-describedby="analytics-exclude-note" autocomplete="off" disabled />
+            <span id="analytics-exclude-label">Exclude my visits</span>
+          </label>
+          <details id="analytics-trust" hidden>
+            <summary id="analytics-trust-label">Trust this device</summary>
+            <div class="trust-panel">
+              <form id="analytics-trust-form" method="post">
+                <p>Keep analytics signed in for 90 days on this browser. Use only on your own device.</p>
+                <label>Confirm your password<input type="password" id="analytics-password" autocomplete="current-password" required /></label>
+                <button class="button button-primary" id="analytics-trust-submit" type="submit">Trust for 90 days</button>
+              </form>
+              <p role="status" id="analytics-trust-status"></p>
+              <button type="button" class="button button-ghost" id="analytics-forget" hidden>Forget this device</button>
+            </div>
+          </details>
+        </div>
       </div>
+      <p id="analytics-exclude-note" class="analytics-sr-only">Applies to future visits from this browser on this site, even when signed out. Season totals and Google Search are unchanged.</p>
+      <p id="analytics-exclude-status" class="visit-status" role="status"></p>
       <div class="analytics-toolbar">
         <form id="analytics-range" class="analytics-range" aria-label="Report date range">
           <label>Range<select id="analytics-preset"><option value="today">Today (UTC)</option><option value="7">Last 7 days</option><option value="28" selected>Last 28 days</option><option value="90">Last 90 days</option><option value="custom">Custom dates</option></select></label>
@@ -41,7 +65,7 @@
           <label>End date<input id="analytics-end" type="date" required /></label>
           <button class="button button-primary" id="analytics-apply" type="submit">Update reports</button>
         </form>
-        <p id="analytics-coverage" class="analytics-note">Seasons covers all retained seasons, independent of the date range.</p>
+        <details class="analytics-guide"><summary>About these reports</summary><p id="analytics-coverage" class="analytics-note"></p></details>
         <p id="analytics-status" class="analytics-status" role="status" aria-live="polite"></p>
       </div>
       <div class="analytics-tabs" role="tablist" aria-label="Analytics sections">

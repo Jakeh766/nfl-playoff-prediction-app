@@ -37,7 +37,7 @@ def authorize(event):
         client = claims.get("aud") if claims.get("token_use") == "id" else claims.get("client_id")
         expiration, issued = float(claims["exp"]), float(claims["iat"])
         if (claims.get("iss") != os.environ["ADMIN_COGNITO_ISSUER"] or
-                client != os.environ["ADMIN_COGNITO_CLIENT_ID"] or
+                not client or client not in (os.environ["ADMIN_COGNITO_CLIENT_ID"], os.getenv("ADMIN_TRUSTED_CLIENT_ID")) or
                 not os.environ["ADMIN_COGNITO_ISSUER"] or not os.environ["ADMIN_COGNITO_CLIENT_ID"] or
                 claims.get("token_use") not in {"access", "id"} or
                 not isinstance(claims.get("sub"), str) or not claims["sub"] or
@@ -95,18 +95,32 @@ def settings():
     return config
 
 
-def cached_report(provider, start, end):
+def cached_report(provider, start, end, *, preview_prefix=None):
     # DynamoDB cache and leases work across Lambda containers. Authorization is
     # already checked; provider responses never live in public/CDN/browser caches.
     table = boto3.resource("dynamodb").Table(os.environ["ADMIN_ANALYTICS_CACHE_TABLE"])
-    version = "v7" if provider == "custom" else "v7" if provider == "goatcounter" else "v4"
+    version = "v7" if provider == "custom" else "v8" if provider == "goatcounter" else "v4"
     key = "v3:seasons:all" if provider == "seasons" else f"{version}:{provider}:{start}:{end}"
+    if preview_prefix:
+        key = f"preview:prod:{key}"
     now = int(time.time())
     item = table.get_item(Key={"cacheKey": key}, ConsistentRead=True).get("Item", {})
     if int(item.get("freshUntil", 0)) > now and item.get("report"):
         result = json.loads(item["report"])
         result["cached"] = True
         return result
+    # This key includes provider and exact dates, in a private per-environment
+    # table. Never advance fetchedAt when reusing the last good snapshot.
+    previous = json.loads(item["report"]) if item.get("report") else {}
+    def last_good():
+        if previous.get("status") != "ok" or previous.get("exportPending"):
+            return None
+        fetched = datetime.fromisoformat(previous["fetchedAt"]).timestamp()
+        if now - fetched >= 86400:
+            return None
+        return {**previous, "stale": True, "cached": True, "retryAfter": 60,
+                "message": "Refresh delayed. Showing the last successful report."}
+
     owner = str(uuid.uuid4())
     try:
         table.update_item(Key={"cacheKey": key},
@@ -117,7 +131,7 @@ def cached_report(provider, start, end):
     except Exception as error:
         if getattr(error, "response", {}).get("Error", {}).get("Code") != "ConditionalCheckFailedException":
             raise
-        return {"provider": provider, "name": NAMES[provider], "status": "updating",
+        return last_good() or {"provider": provider, "name": NAMES[provider], "status": "updating", "retryAfter": 30,
                 "message": "This report is being refreshed. Try again in a moment.",
                 "metrics": [], "tables": []}
     result = {"provider": provider, "name": NAMES[provider], "status": "ok", "cached": False,
@@ -126,11 +140,15 @@ def cached_report(provider, start, end):
     ttl = 900
     try:
         config = {} if provider in {"custom", "seasons"} else settings()
-        report = PROVIDERS[provider](config, start, end)
+        options = {"preview_prefix": preview_prefix} if preview_prefix else {}
+        report = PROVIDERS[provider](config, start, end, **options)
         if provider == "goatcounter":
             # Pending exports need a short retry, not the normal 15-minute cache.
             ttl = min(900, max(30, int(report.pop("_cache_seconds", 900))))
         result.update(report)
+        if result.get("exportPending"):
+            result["retryAfter"] = ttl
+            result = last_good() or result
     except NotConfigured:
         result.update(status="not_configured", message="Connect this provider using the admin analytics setup guide.",
                       metrics=[], tables=[])
@@ -145,9 +163,10 @@ def cached_report(provider, start, end):
         print(json.dumps({"type": "admin_analytics_error", "provider": provider, "reason": reason}))
         # Provider bodies/errors can contain tokens, user data, or signed URLs.
         # No exception text is sent to the browser or written to logs.
-        result.update(status="unavailable", message="This provider is unavailable. Check its credentials and permissions, then try again later.",
-                      metrics=[], tables=[])
-        ttl = 300
+        ttl = 60
+        result.update(status="unavailable", message="Could not refresh this report. Try again in a minute.",
+                      metrics=[], tables=[], retryAfter=ttl)
+        result = last_good() or result
     table.update_item(Key={"cacheKey": key},
                       UpdateExpression="SET report = :report, freshUntil = :fresh, expiresAt = :ttl REMOVE leaseUntil, leaseOwner",
                       ConditionExpression="leaseOwner = :owner",
@@ -166,17 +185,28 @@ def handler(event, _context):
     path = event.get("rawPath", "")
     if event.get("requestContext", {}).get("http", {}).get("method") != "GET":
         return response(404, {"message": "Not found"})
+    # Only a verified dev admin may select the deployment-defined production
+    # source. No client-supplied table, log group, prefix or credentials.
+    params = dict(event.get("queryStringParameters") or {})
+    preview_prefix = None
+    if "preview" in params:
+        if (environment != "dev" or params.pop("preview") != "production" or
+                not os.getenv("ADMIN_PREVIEW_PREFIX")):
+            return response(400, {"message": "Invalid report source."})
+        preview_prefix = os.environ["ADMIN_PREVIEW_PREFIX"]
+    source = "prod" if preview_prefix else environment
     try:
-        start, end = date_range(event.get("queryStringParameters") or {})
+        start, end = date_range(params)
     except ValueError as error:
         return response(400, {"message": str(error)})
     if path == "/api/admin/analytics":
-        return response(200, {"environment": environment, "providers": list(NAMES),
+        return response(200, {"environment": environment, "sourceEnvironment": source, "providers": list(NAMES),
                               "range": {"start": str(start), "end": str(end), "timezone": "UTC"}})
     provider = path.removeprefix("/api/admin/analytics/")
     if provider not in NAMES:
         return response(404, {"message": "Not found"})
     try:
-        return response(200, cached_report(provider, start, end))
+        report = cached_report(provider, start, end, preview_prefix=preview_prefix)
+        return response(200, {**report, "sourceEnvironment": source})
     except Exception:
         return response(503, {"message": "Report storage is unavailable. Try again later."})
