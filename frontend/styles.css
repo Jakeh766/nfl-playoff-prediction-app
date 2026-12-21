@@ -826,11 +826,27 @@ select:focus {
   min-height: 40px;
   padding: 7px 6px;
   display: grid;
-  grid-template-columns: 23px 21px minmax(0, 1fr) 12px;
+  grid-template-columns: 22px 20px minmax(0, 1fr) 12px;
   gap: 3px;
   align-items: center;
   color: var(--text);
   background: var(--surface);
+}
+
+body .public-team-pick .team-seed {
+  width: 22px;
+  height: 28px;
+}
+
+body .public-team-pick .bracket-team-logo {
+  width: 20px;
+  height: 20px;
+}
+
+.public-team-pick .team-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 
 .public-team-pick + .public-team-pick {
@@ -3636,7 +3652,12 @@ body .champion-display strong {
   line-height: 1.5;
 }
 
+.saved-card-actions[hidden] {
+  display: none;
+}
+
 .saved-card-actions {
+  margin-top: 16px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

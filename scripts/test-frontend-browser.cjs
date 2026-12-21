@@ -30,7 +30,7 @@ const server = http.createServer((request, response) => {
   const events = [];
   const records = new Map();
   let savedAt = Date.UTC(2026, 9, 8, 14, 57);
-  async function boot(signedIn, hasNativeShare = true, device = {}) {
+  async function boot(signedIn, hasNativeShare = true, device = {}, viewer = "JakeH") {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true, ...device });
     await context.addInitScript(({ signedIn, hasNativeShare }) => {
       if (signedIn) localStorage.setItem("road-to-bowl.auth.session", JSON.stringify({ accessToken: "fixture", idToken: "", expiresAt: Date.now() + 3600000 }));
@@ -101,7 +101,7 @@ const server = http.createServer((request, response) => {
       const sport = url.searchParams.get("sport") === "nba" ? "nba" : "nfl";
       let result = {}, status = 200;
       const record = records.get(sport);
-      if (url.pathname === "/api/profile") result = { leaderboardName: "JakeH" };
+      if (url.pathname === "/api/profile") result = { leaderboardName: viewer };
       else if (url.pathname === "/api/prediction-window") result = { season: sport === "nba" ? 2027 : 2026, locked: false, serverTime: Date.now(), lockAt: "2099-12-31T23:59:59Z", devNflUnlocked: sport === "nfl" };
       else if (url.pathname === "/api/win-totals") result = { totals: {}, source: "Browser fixture" };
       else if (url.pathname === "/api/groups" && request.method() === "POST") result = { groupId: "fixture-group", groupName: "Browser Crew", sports: [sport], isCreator: true };
@@ -365,31 +365,48 @@ const server = http.createServer((request, response) => {
     await page.locator("#save-prediction").click();
     await page.waitForFunction(() => document.querySelector("#share-bracket").disabled === false);
     await context.close();
-    const anonymous = await boot(false, false);
+    for (const signedIn of [false, true]) {
+      const visitor = await boot(signedIn, false, {}, "Other Player");
+      await visitor.page.goto(`${origin}/leaderboard.html?player=JakeH`, { waitUntil: "networkidle" });
+      await visitor.page.locator("#public-bracket-content .public-champion").waitFor();
+      assert.equal(await visitor.page.evaluate(() => state.signedIn), signedIn);
+      assert.equal(await visitor.page.locator("#public-bracket-content button").count(), 0);
+      await visitor.context.close();
+    }
+    const owner = await boot(true, false);
     for (const sport of ["nfl", "nba"]) {
-      await anonymous.page.goto(`${origin}/leaderboard.html?player=JakeH${sport === "nba" ? "&sport=nba" : ""}`, { waitUntil: "networkidle" });
-      await anonymous.page.locator("#public-bracket-content .public-champion").waitFor();
-      assert.equal(await anonymous.page.evaluate(() => state.signedIn), false);
-      await anonymous.page.getByRole("button", { name: "Share results", exact: true }).click();
-      await anonymous.page.locator("[data-share-download]:not([disabled])").waitFor();
-      assert.equal(await anonymous.page.locator("[data-share-native]").isVisible(), false);
-      assert.equal(await anonymous.page.locator(".prediction-share-dialog input, .prediction-share-dialog a, [data-share-copy]").count(), 0);
-      const anonymousDownloading = anonymous.page.waitForEvent("download");
-      await anonymous.page.locator("[data-share-download]").click();
-      await (await anonymousDownloading).saveAs(path.join(output, `social-share-${sport}-anonymous-download.png`));
-      await anonymous.page.getByRole("button", { name: "Close sharing" }).click();
-      await anonymous.page.locator("#close-public-bracket").click();
-      await anonymous.page.locator("#upset-leaderboard-mode").click();
-      await anonymous.page.locator(".leaderboard-player-button").click();
-      await anonymous.page.getByRole("button", { name: "Share results", exact: true }).click();
-      await anonymous.page.locator("[data-share-download]:not([disabled])").waitFor();
-      assert.match(await anonymous.page.locator(".prediction-share-preview img").getAttribute("alt"), /181.25 points, Upset Edge/);
+      await owner.page.goto(`${origin}/leaderboard.html?player=JakeH${sport === "nba" ? "&sport=nba" : ""}`, { waitUntil: "networkidle" });
+      await owner.page.locator("#public-bracket-content .public-champion").waitFor();
+      const names = owner.page.locator(".public-team-pick .team-name");
+      assert.ok(await names.count() > 0);
+      for (const width of [1081, 1440, 390]) {
+        await owner.page.setViewportSize({ width, height: 1000 });
+        assert.ok(await names.evaluateAll(nodes => nodes.every(node =>
+          node.textContent === (node.title.endsWith("Trail Blazers") ? "Trail Blazers" : node.title.split(" ").at(-1))
+          && node.scrollWidth <= node.clientWidth)));
+      }
+      await owner.page.setViewportSize({ width: 1440, height: 1000 });
+      await owner.page.locator("#public-bracket-content").screenshot({ path: path.join(output, `public-${sport}.png`) });
+      await owner.page.getByRole("button", { name: "Share my results", exact: true }).click();
+      await owner.page.locator("[data-share-download]:not([disabled])").waitFor();
+      assert.equal(await owner.page.locator("[data-share-native]").isVisible(), false);
+      assert.equal(await owner.page.locator(".prediction-share-dialog input, .prediction-share-dialog a, [data-share-copy]").count(), 0);
+      const downloading = owner.page.waitForEvent("download");
+      await owner.page.locator("[data-share-download]").click();
+      await (await downloading).saveAs(path.join(output, `social-share-${sport}-results-download.png`));
+      await owner.page.getByRole("button", { name: "Close sharing" }).click();
+      await owner.page.locator("#close-public-bracket").click();
+      await owner.page.locator("#upset-leaderboard-mode").click();
+      await owner.page.locator(".leaderboard-player-button").click();
+      await owner.page.getByRole("button", { name: "Share my results", exact: true }).click();
+      await owner.page.locator("[data-share-download]:not([disabled])").waitFor();
+      assert.match(await owner.page.locator(".prediction-share-preview img").getAttribute("alt"), /181.25 points, Upset Edge/);
     }
     assert.deepEqual(errors, []);
     for (const event of events) assert.doesNotMatch(JSON.stringify(event), /JakeH|PRIVATE|fixture|password|invite/);
     for (const name of ["share_card_opened", "share_image_generated", "share_native_used", "share_image_downloaded"]) assert.ok(events.some(event => event.event === name));
     assert.ok(!events.some(event => event.event === "share_link_copied"));
-    await anonymous.context.close();
+    await owner.context.close();
     // Chromium simulations validate our capability branches and mobile copy.
     // These cannot validate Safari/Android OS sheets or installed social apps.
     const profiles = [
@@ -405,7 +422,7 @@ const server = http.createServer((request, response) => {
       { name: "unavailable-fonts", native: false, noFonts: true },
     ];
     for (const profile of profiles) {
-      const target = await boot(false, profile.native, profile.device);
+      const target = await boot(true, profile.native, profile.device);
       await target.page.goto(`${origin}/leaderboard.html?player=JakeH`, { waitUntil: "networkidle" });
       await target.page.locator("#public-bracket-content .public-champion").waitFor();
       await target.page.evaluate(({ noFiles, noCanShare, noFonts }) => {

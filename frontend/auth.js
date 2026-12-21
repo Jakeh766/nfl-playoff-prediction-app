@@ -468,6 +468,7 @@ function currentUserEmail() {
 }
 
 function renderLeaderboardProfile() {
+  if (typeof updatePublicBracketSharing === "function") updatePublicBracketSharing();
   elements.signedInPanel?.classList.toggle("hidden", !state.signedIn);
   elements.accountLeaderboardName.textContent =
     state.leaderboardName || "Not set yet";
