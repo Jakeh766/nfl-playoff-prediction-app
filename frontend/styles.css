@@ -1974,6 +1974,84 @@ body[data-sport="nba"] .conference-logo-fallback {
   cursor: not-allowed;
 }
 
+.seed-row:not(.locked) {
+  padding-left: 34px;
+}
+
+.seed-drag-handle {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 86px;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.seed-drag-handle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 15px;
+  width: 12px;
+  height: 18px;
+  transform: translateY(-50%);
+  background: radial-gradient(circle, var(--nba-seed-placeholder) 1.5px, transparent 1.7px) 0 0 / 6px 6px;
+}
+
+.seed-drag-source {
+  opacity: 0.55;
+}
+
+.seed-drag-source .seed-combobox,
+.seed-drag-source .seed-drag-handle {
+  cursor: grabbing;
+}
+
+.seed-drop-allowed {
+  border-color: var(--focus-outline);
+  border-style: dashed;
+}
+
+.seed-row.seed-drop-target {
+  outline: 3px solid var(--focus-outline);
+  outline-offset: 1px;
+  border-style: solid;
+  background: var(--nba-seed-hover-end);
+}
+
+.seed-drag-preview {
+  position: fixed;
+  z-index: 20;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 18px 8px 12px;
+  color: var(--nba-seed-ink);
+  background: var(--nba-seed-start);
+  border: 2px solid var(--focus-outline);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  font: 600 18px/1.2 var(--display);
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.seed-drag-logo {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+
+.seed-drag-preview small {
+  display: block;
+  margin-top: 2px;
+  font: 700 12px/1.25 var(--body);
+  text-transform: none;
+}
+
 .seed-listbox {
   position: absolute;
   z-index: 6;
@@ -4166,6 +4244,10 @@ footer p {
     gap: 6px;
     min-height: 64px;
     padding: 6px 8px 6px 14px;
+  }
+
+  .seed-drag-handle {
+    width: 74px;
   }
 
   .seed-team-name {

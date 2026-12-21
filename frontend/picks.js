@@ -117,6 +117,7 @@ function completeSeedRow(row, selectedTeam, control, placeholder) {
 }
 
 function renderConferenceSeeds(conference, container) {
+  cancelSeedDrag?.();
   if (IS_NBA) return renderNbaSeeds(conference, container);
   closeTeamCombobox();
   container.innerHTML = "";
@@ -994,6 +995,137 @@ function createTeamCombobox({
   });
 }
 
+// Resolve a drop through the same edit paths as the menus, including undo,
+// draft storage and downstream pick validation. A drop never shifts other rows.
+function seedDropAction(conference, from, to) {
+  const seeds = state.seeds[conference];
+  const team = seeds?.[from];
+  if (!team || state.predictionsLocked || from === to || !Number.isInteger(to) ||
+      to < 0 || to >= seeds.length) return null;
+  if (IS_NBA || (from < 4) === (to < 4)) {
+    return () => handleSeedChange(conference, to, team);
+  }
+  // An NFL wild card can replace only its own division winner.
+  const winner = seeds[Math.min(from, to)];
+  const wildCard = seeds[Math.max(from, to)];
+  const division = Object.keys(state.divisionWinners[conference]).find(name =>
+    winner && state.divisionWinners[conference][name] === winner);
+  if (!division || !DIVISION_TEAMS[conference][division].includes(wildCard)) return null;
+  return () => handleDivisionWinnerChange(conference, division, wildCard);
+}
+
+let cancelSeedDrag = null;
+
+function enableSeedDrag(button, conference, index, selected) {
+  const handle = document.createElement("span");
+  handle.className = "seed-drag-handle";
+  handle.title = "Drag to swap seeds";
+  handle.setAttribute("aria-hidden", "true");
+  button.append(handle);
+
+  // Taps still open the picker. Touch scrolling works everywhere except the grip.
+  let suppressClick = false;
+  button.addEventListener("click", event => {
+    if (suppressClick && event.detail) event.stopImmediatePropagation();
+    suppressClick = false;
+  }, true);
+  button.addEventListener("pointerdown", start => {
+    if (!start.isPrimary || start.button !== 0 || state.predictionsLocked || cancelSeedDrag) return;
+    suppressClick = false;
+    if (start.pointerType !== "mouse" && start.target !== handle) return;
+    const source = button.closest(".seed-row");
+    const list = source.closest(".seed-list");
+    const targets = new Map();
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    let preview, hint, target, frame, x, y;
+
+    function dropTarget(clientX, clientY) {
+      const row = document.elementFromPoint(clientX, clientY)?.closest(".seed-row");
+      return targets.has(row) ? row : null;
+    }
+
+    function draw() {
+      frame = null;
+      const top = elements.editorTools.offsetHeight + 48;
+      const bottom = window.innerHeight - 48;
+      const bounds = list.getBoundingClientRect();
+      const scroll = y < top && bounds.top < top ? -10 : y > bottom && bounds.bottom > bottom ? 10 : 0;
+      if (scroll) {
+        window.scrollBy({ top: scroll, behavior: "instant" });
+        frame = requestAnimationFrame(draw);
+      }
+      const next = dropTarget(x, y);
+      if (next !== target) {
+        target?.classList.remove("seed-drop-target");
+        target = next;
+        target?.classList.add("seed-drop-target");
+        hint.textContent = targets.get(target)?.label || "Drag to a highlighted seed";
+      }
+      const left = Math.max(8, Math.min(x - 36, window.innerWidth - preview.offsetWidth - 8));
+      preview.style.transform = `translate(${left}px, ${Math.max(4, y - 76)}px)`;
+    }
+
+    function move(event) {
+      if (event.pointerId !== start.pointerId) return;
+      x = event.clientX;
+      y = event.clientY;
+      if (!preview) {
+        if (Math.hypot(x - start.clientX, y - start.clientY) < 6) return;
+        suppressClick = true;
+        closeTeamCombobox();
+        list.querySelectorAll(".seed-combobox:enabled").forEach(control => {
+          const to = Number(control.dataset.seedIndex);
+          const action = seedDropAction(conference, index, to);
+          if (!action) return;
+          const row = control.closest(".seed-row");
+          const label = state.seeds[conference][to] ? `Swap with #${to + 1}` : `Move to #${to + 1}`;
+          targets.set(row, { action, id: control.id, label });
+          row.classList.add("seed-drop-allowed");
+        });
+        source.classList.add("seed-drag-source");
+        preview = document.createElement("div");
+        preview.className = "seed-drag-preview";
+        preview.setAttribute("aria-hidden", "true");
+        const caption = document.createElement("span");
+        hint = document.createElement("small");
+        caption.append(getTeamNickname(selected), hint);
+        preview.append(createTeamLogo(selected, "seed-drag-logo"), caption);
+        document.body.append(preview);
+      }
+      if (!frame) frame = requestAnimationFrame(draw);
+    }
+
+    function cancel() {
+      listeners.abort();
+      cancelSeedDrag = null;
+      if (frame) cancelAnimationFrame(frame);
+      preview?.remove();
+      source.classList.remove("seed-drag-source");
+      targets.forEach((_, row) => row.classList.remove("seed-drop-allowed", "seed-drop-target"));
+      if (button.hasPointerCapture(start.pointerId)) button.releasePointerCapture(start.pointerId);
+    }
+
+    button.setPointerCapture(start.pointerId);
+    cancelSeedDrag = cancel;
+    button.addEventListener("pointermove", move, options);
+    button.addEventListener("pointerup", event => {
+      if (event.pointerId !== start.pointerId) return;
+      const drop = preview && targets.get(dropTarget(event.clientX, event.clientY));
+      cancel();
+      if (!drop || !button.isConnected || state.predictionsLocked) return;
+      drop.action();
+      document.getElementById(drop.id)?.focus({ preventScroll: true });
+    }, options);
+    button.addEventListener("lostpointercapture", cancel, options);
+    button.addEventListener("pointercancel", cancel, options);
+    window.addEventListener("blur", cancel, options);
+    window.addEventListener("keydown", event => {
+      if (event.key === "Escape") cancel();
+    }, options);
+  });
+}
+
 function appendSeedRow({ conference, container, index, selected, groups, disabled, placeholder, isUnavailable }) {
   const row = document.createElement("div");
   row.className = "seed-row";
@@ -1009,6 +1141,7 @@ function appendSeedRow({ conference, container, index, selected, groups, disable
   button.dataset.seedIndex = index;
   row.append(number);
   completeSeedRow(row, selected, button, placeholder);
+  if (selected && !disabled) enableSeedDrag(button, conference, index, selected);
   createTeamCombobox({
     anchor: row,
     button,

@@ -22,6 +22,68 @@ const server = http.createServer((request, response) => {
   fs.createReadStream(target).pipe(response);
 });
 
+async function checkSeedDragging(page, sport) {
+  const rows = page.locator("#afc-seeds .seed-row");
+  const first = rows.first();
+  const original = await page.evaluate(() => editablePrediction());
+  const firstSide = sport === "nba" ? "West" : "AFC";
+  const before = original.seeds[firstSide];
+  const swapped = [before[1], before[0], ...before.slice(2)];
+  const current = () => page.evaluate(() => editablePrediction());
+  async function center(locator) {
+    const box = await locator.boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }
+  await first.evaluate(row => row.scrollIntoView({ behavior: "instant", block: "center" }));
+  const start = await center(first);
+  const end = await center(rows.nth(1));
+  const otherSide = await center(page.locator("#nfc-seeds .seed-row").first());
+  for (const cancel of ["escape", "outside", ""]) {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    const target = cancel === "outside" ? otherSide : end;
+    await page.mouse.move(target.x, target.y, { steps: 6 });
+    await page.locator(".seed-drag-preview").waitFor();
+    if (cancel === "escape") await page.keyboard.press("Escape");
+    await page.mouse.up();
+    assert.equal(await page.locator(".seed-drag-preview, .seed-drop-allowed, .seed-drop-target").count(), 0);
+    assert.equal(await page.locator(".seed-listbox:visible").count(), 0);
+    if (cancel) assert.deepEqual(await current(), original);
+  }
+  assert.deepEqual((await current()).seeds[firstSide], swapped);
+  await page.keyboard.press("Control+z");
+  assert.deepEqual(await current(), original, "a drop and cleared winners undo together");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  try {
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await first.evaluate(row => row.scrollIntoView({ behavior: "instant", block: "center" }));
+    const grip = await center(first.locator(".seed-drag-handle"));
+    const destination = await center(rows.nth(1));
+    await touch("touchStart", grip);
+    await touch("touchMove", { x: grip.x, y: grip.y + 20 });
+    await touch("touchMove", destination);
+    await page.locator("#afc-seeds .seed-drop-target [data-seed-index='1']").waitFor();
+    assert.equal(await page.locator(".seed-drag-preview small").textContent(), "Swap with #2");
+    await page.screenshot({ path: path.join(output, `drag-${sport}-mobile.png`) });
+    await touch("touchEnd");
+    assert.deepEqual((await current()).seeds[firstSide], swapped);
+    assert.equal(await page.locator(".seed-listbox:visible").count(), 0);
+    await page.locator("#undo-pick").click();
+    assert.deepEqual(await current(), original);
+    await touch("touchStart", grip);
+    await touch("touchMove", destination);
+    await touch("touchCancel");
+    assert.equal(await page.locator(".seed-drag-preview").count(), 0);
+    assert.deepEqual(await current(), original);
+  } finally {
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await cdp.detach();
+  }
+}
+
 (async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -176,6 +238,7 @@ const server = http.createServer((request, response) => {
       await firstSeed.press("Escape");
       assert.equal(await page.evaluate(() => allGamesPicked()), true);
       assert.equal(await page.evaluate(() => validateSeeding()), "");
+      await checkSeedDragging(page, sport);
       const original = await page.evaluate(() => ({
         seeds: state.seeds[CONFERENCES[0]], otherPicks: state.picks[CONFERENCES[1]], picks: state.picks,
       }));
@@ -392,6 +455,7 @@ const server = http.createServer((request, response) => {
       assert.equal(await page.locator("#save-state time").getAttribute("datetime"), new Date(persistedTime).toISOString());
       assert.equal(await page.evaluate(() => state.picks.superBowl), records.get(sport).picks.superBowl, "locking restores the persisted bracket");
       assert.equal(await page.locator(".team-pick:enabled").count(), 0);
+      assert.equal(await page.locator(".seed-drag-handle").count(), 0);
       await page.locator(".final-actions").screenshot({ path: path.join(output, `social-bracket-${sport}-locked-desktop.png`) });
       assert.equal(await page.locator("#save-prediction").isDisabled(), true);
       assert.equal(await shareBracket.isEnabled(), true);

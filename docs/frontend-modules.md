@@ -44,6 +44,11 @@ account if the submitted version has not changed. The editor keeps guest drafts
 in session storage and signed-in drafts in local storage. Starting new picks
 replaces the previous draft. Only an explicit save submits a prediction.
 
+Drag a seed by its number or select another team from its menu. A drop swaps
+two teams or moves one into an empty seed. NFL division winners and wild cards
+can trade places across those groups only if both teams share a division.
+Escape or a drop outside the highlighted rows cancels the move.
+
 **Undo** or Ctrl/Cmd+Z restores up to 50 previous edits in the current page,
 including downstream winners cleared by a seed swap. Reloading resets undo
 history. At the deadline the saved bracket takes precedence.

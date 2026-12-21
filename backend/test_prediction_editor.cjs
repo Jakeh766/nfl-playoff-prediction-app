@@ -118,7 +118,7 @@ test("changing the NFL bye clears invalid winners and keeps unrelated picks", ()
   assert.match(toasts[0], /Pick 5 winners again/);
 });
 
-test("only the NFL division menu can promote a wild card, preserving its former winner's place", () => {
+test("ordinary seed selections cannot bypass NFL divisions and the winner menu preserves the previous winner's place", () => {
   const { state, sandbox } = seededEditor();
   sandbox.handleSeedChange("AFC", 0, "AFC5");
   sandbox.handleSeedChange("AFC", 4, "AFC1");
@@ -130,6 +130,41 @@ test("only the NFL division menu can promote a wild card, preserving its former 
   assert.equal(sandbox.validateSeeding(), "");
   sandbox.handleDivisionWinnerChange("AFC", "North", "AFC9");
   assert.equal(state.seeds.AFC[0], "AFC9");
+  assert.equal(sandbox.validateSeeding(), "");
+});
+
+test("dropping a wild card on its division winner swaps roles in either direction as one undoable edit", () => {
+  for (const [from, to] of [[0, 4], [4, 0]]) {
+    const { sandbox, state, elements } = seededEditor();
+    elements.undoPick = control();
+    sandbox.seedDropAction("AFC", from, to)();
+    assert.equal(state.divisionWinners.AFC.North, "AFC5");
+    assert.equal(state.seeds.AFC[0], "AFC5");
+    assert.equal(state.seeds.AFC[4], "AFC1");
+    assert.equal(sandbox.validateSeeding(), "");
+    sandbox.undoEditorChange();
+    assert.equal(sandbox.predictionHasUnsavedChanges(), false);
+  }
+});
+
+test("seed drops reject incompatible divisions, missing teams and locked editors", () => {
+  const { sandbox, state } = seededEditor();
+  for (const [from, to] of [[0, 5], [5, 0], [1, 1], [0, -1], [0, 7]]) {
+    assert.equal(sandbox.seedDropAction("AFC", from, to), null);
+  }
+  state.seeds.AFC[6] = "";
+  assert.equal(sandbox.seedDropAction("AFC", 6, 4), null);
+  sandbox.seedDropAction("AFC", 4, 6)();
+  assert.deepEqual(state.seeds.AFC.slice(4), ["", "AFC6", "AFC5"]);
+  state.predictionsLocked = true;
+  assert.equal(sandbox.seedDropAction("AFC", 6, 5), null);
+});
+
+test("NBA drag swaps any pair in the conference and preserves the other conference", () => {
+  const { sandbox, state } = seededEditor(true);
+  sandbox.seedDropAction("West", 0, 7)();
+  assert.deepEqual(state.seeds.West, ["West8", "West2", "West3", "West4", "West5", "West6", "West7", "West1"]);
+  assert.deepEqual(state.picks.East, state.savedPrediction.picks.East);
   assert.equal(sandbox.validateSeeding(), "");
 });
 
