@@ -8,10 +8,11 @@ async function sharePrediction(leaderboardName, kind = "picks", mode = "classic"
     const [sharing, bracket, board] = await Promise.all([
       import("./sharing.js"),
       apiRequest(`/api/leaderboard/${encodeURIComponent(leaderboardName)}/bracket`),
-      apiRequest("/api/leaderboard").catch(() => null),
+      // Only results cards display a rank. The bracket already includes its season.
+      kind === "results" ? apiRequest("/api/leaderboard").catch(() => null) : null,
     ]);
     if (!canShare()) return;
-    const entry = rankLeaderboardEntries(board?.entries || [], mode)
+    const entry = board && rankLeaderboardEntries(board.entries || [], mode)
       .find(candidate => candidate.leaderboardName === bracket.leaderboardName);
     const season = bracket.season || board?.season || state.predictionWindow?.season;
     const seasonLabel = IS_NBA && Number(season) === NBA_SEASON.season ? NBA_SEASON.label : season;
