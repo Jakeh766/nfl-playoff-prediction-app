@@ -34,6 +34,10 @@
         <h1>Analytics</h1>
         <div class="analytics-account">
           <span id="analytics-environment" class="analytics-environment">Private dashboard</span>
+          <select id="analytics-source" aria-label="Dashboard data source" hidden>
+            <option value="dev">Dev data</option>
+            <option value="prod">Production data</option>
+          </select>
           <details id="analytics-trust" hidden>
             <summary id="analytics-trust-label">Trust this device</summary>
             <div class="trust-panel">

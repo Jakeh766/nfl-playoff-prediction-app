@@ -9,13 +9,36 @@ authorization. Admins can open **Trust this device** and confirm their password 
 for up to 90 days in this browser. Use **Forget this device** to revert to the regular
 seven-day session. The dedicated client is accepted only on analytics API routes.
 
+## Production preview on dev
+
+Dev admins can select **Production data** or bookmark
+`/admin/analytics?preview=production` on dev. The plain URL uses dev data.
+The switch applies to all four reports, including active time and sessions.
+It does not switch logins or change where the app writes player activity.
+Anyone granted dev admin membership can see production summaries.
+
+The dev backend role can start queries on the production backend log group.
+The application runs a fixed aggregate query. IAM limits the group, but
+cannot restrict the query text to aggregates. DynamoDB access is limited to
+monthly engagement keys and scans of specific reporting fields in production
+predictions and groups. Member identifiers are used in memory for deduplication.
+Only the summaries are returned and cached under separate `preview:prod:` keys
+in dev, with the same freshness and retry rules as ordinary reports.
+
+The preview uses dev provider credentials with the production public paths
+and Search Console host filter. The production GoatCounter start time is
+2026-10-08 19:55:05 UTC. Keep that cutoff aligned with production if tracking
+is reconfigured. No production SSM access or production writes are granted.
+To retire the preview, remove the dev preview policy and prefix together with
+the source control on the dashboard.
+
 ## Four sections
 
 | Section | Source and coverage | Reports |
 |---|---|---|
-| Traffic | GoatCounter public pages in the signed-in environment; fixed production labels exclude dev traffic | Distinct visitors/sessions, raw pageviews, pageviews by page, daily sessions/pageviews, estimated session duration |
-| PredictPlayoffs activity | The environment's AWS product events and aggregate active-time counters | Sign-ins, accounts created/deleted, brackets created/completed/saved by NFL/NBA type, groups created, direct joins and invite joins; each by day and selected-range total. Total active engagement time, an estimated active time per session, and active time by day, page and sport in both environments |
-| Seasons | The environment's retained DynamoDB brackets and group competition records | Saved brackets, competing groups, unique people competing, group entries, average competitors per group and largest group, for each NFL/NBA season; current group scoring-mode counts and percentages by sport |
+| Traffic | GoatCounter public pages in the selected environment; fixed production labels exclude dev traffic | Distinct visitors/sessions, raw pageviews, pageviews by page, daily sessions/pageviews, estimated session duration |
+| PredictPlayoffs activity | The selected environment's AWS product events and aggregate active-time counters | Sign-ins, accounts created/deleted, brackets created/completed/saved by NFL/NBA type, groups created, direct joins and invite joins; each by day and selected-range total. Total active engagement time, an estimated active time per session, and active time by day, page and sport in both environments |
+| Seasons | The selected environment's retained DynamoDB brackets and group competition records | Saved brackets, competing groups, unique people competing, group entries, average competitors per group and largest group, for each NFL/NBA season; current group scoring-mode counts and percentages by sport |
 | Google Search | Separately configured Search Console property; production queries only production hosts | Clicks, impressions, CTR, average position, daily history, top query/page/country/device rows |
 
 The default is 28 completed days. Today (UTC), 7/28/90 completed days and custom
@@ -65,7 +88,7 @@ without season metadata belong to the configured NFL season. New saves record
 their sport and season explicitly. Historical competitions exist only where
 archives were retained. The report uses two paginated, projected table scans with
 a shared ten-second time budget and a 100-page limit per table; incomplete scans fail instead of returning partial
-totals. The admin runtime policy grants `dynamodb:Scan` on only that environment's groups table; predictions already have Scan permission. Its private
+totals. The normal admin policy grants `dynamodb:Scan` on its own groups table. The separate dev preview policy limits production scans to reporting fields. Its private
 15-minute cache is shared across date selections. No names, account IDs, group IDs,
 passwords, invite codes or picks are included in the report.
 
@@ -250,8 +273,7 @@ collection uses the same privacy behavior in both environments and each environm
 The hourly export reservation and ID/time are shared in the existing dev cache.
 Production has only GetItem/UpdateItem on `goatcounter-export:v1:predictplayoffs`
 using a DynamoDB LeadingKeys condition; it cannot read dev reports or engagement
-counters. Raw exports and session IDs stay in memory. Reports and application
-records remain in their own environment. No additional site, table or schedule
+counters. Raw exports and session IDs stay in memory. The dev preview caches its own aggregate reports in dev. No additional site, table or schedule
 is created.
 
 Membership removal is not immediate revocation: existing JWT group claims can

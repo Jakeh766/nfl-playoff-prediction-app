@@ -16,6 +16,9 @@
   const end = document.getElementById("analytics-end");
   const preset = document.getElementById("analytics-preset");
   const apply = document.getElementById("analytics-apply");
+  const source = document.getElementById("analytics-source");
+  const dev = window.AUTH_CONFIG?.environment === "dev";
+  source.value = dev && new URLSearchParams(window.location.search).get("preview") === "production" ? "prod" : "dev";
   const order = ["goatcounter", "custom", "seasons", "search-console"];
   const tabs = order.map(provider => document.getElementById(`analytics-tab-${provider}`));
   const chartDisposers = new Set();
@@ -720,6 +723,8 @@
     event?.preventDefault();
     if (denied) return;
     const revision = ++generation;
+    const preview = dev && source.value === "prod";
+    source.dataset.preview = String(preview);
     cancelRetry();
     apply.disabled = true;
     clearReports();
@@ -730,14 +735,21 @@
       const token = await accessToken();
       if (!token || !isAdmin(token)) { redirect(); return; }
       const params = new URLSearchParams({ start: start.value, end: end.value });
+      if (preview) params.set("preview", "production");
       const session = await api(`/api/admin/analytics?${params}`, token);
       if (denied || revision !== generation) return;
-      const production = session.environment === "prod";
+      const expectedSource = preview ? "prod" : window.AUTH_CONFIG.environment;
+      if (session.environment !== window.AUTH_CONFIG.environment ||
+          (session.sourceEnvironment ?? session.environment) !== expectedSource) {
+        throw new Error("Could not verify the selected data source.");
+      }
+      source.hidden = !dev;
+      const production = expectedSource === "prod";
       coverage.goatcounter = production ? ["Production traffic", "GoatCounter · production pages only"] : ["Dev traffic", "GoatCounter"];
       coverage.custom = [production ? "Production activity" : "Dev activity", "First-party AWS"];
       coverage.seasons = [production ? "Production seasons" : "Dev seasons", "Saved brackets and group competition records"];
       document.getElementById("analytics-environment").textContent = `Private · ${session.environment} dashboard`;
-      document.getElementById("analytics-coverage").textContent = session.environment === "prod"
+      document.getElementById("analytics-coverage").textContent = production
         ? "Traffic and active engagement time measure public production pages; activity and seasons measure production. Google Search covers predictplayoffs.com. Per-session active time is an estimate because measurement coverage differs. Seasons covers all retained seasons and current group scoring modes, independent of the date range."
         : "Traffic, activity and seasons measure dev; Google Search measures the connected property. Seasons covers all retained seasons and current group scoring modes, independent of the date range.";
       showTrust();
@@ -762,7 +774,10 @@
       async function fill(provider, token) {
         const section = sections.get(provider);
         let data;
-        try { data = await api(`/api/admin/analytics/${provider}?${params}`, token); }
+        try {
+          data = await api(`/api/admin/analytics/${provider}?${params}`, token);
+          if ((data.sourceEnvironment ?? session.environment) !== expectedSource) throw new Error("Wrong source");
+        }
         catch (_error) { data = { provider, status: "unavailable", message: "This report could not be loaded. Try again later." }; }
         if (denied || revision !== generation) return;
         if (data.status === "unavailable" && loaded.get(provider)?.data.stale) return;
@@ -838,6 +853,11 @@
     else if (preset.value !== "custom") dates(Number(preset.value));
   });
   for (const input of [start, end]) input.addEventListener("change", () => { cancelRetry(); preset.value = "custom"; });
+  source.addEventListener("change", () => {
+    if (!dev) return;
+    window.history.replaceState(null, "", source.value === "prod" ? "/admin/analytics?preview=production" : "/admin/analytics");
+    return loadReports();
+  });
   form.addEventListener("submit", loadReports);
   dates();
   if (!["dev", "prod"].includes(window.AUTH_CONFIG?.environment)) redirect();

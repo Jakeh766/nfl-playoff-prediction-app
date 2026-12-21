@@ -44,7 +44,13 @@ body[data-page="admin-analytics"] .primary-nav a[aria-current="page"] { color: v
 .analytics-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 20px; }
 .analytics-guide { position: relative; margin-left: auto; color: var(--muted); }
 .analytics-guide p, .trust-panel { position: absolute; z-index: 9; right: 0; top: 100%; width: min(340px, calc(100vw - 40px)); margin: 0; padding: 16px 20px; background: var(--card); color: var(--text); border: 1px solid var(--field-border); border-radius: 12px; box-shadow: 0 12px 32px rgb(20 40 70 / 15%); }
-.analytics-account { display: flex; align-items: center; gap: 14px; }
+.analytics-account { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+#analytics-source { width: auto; appearance: auto; border: 1px solid var(--field-border); border-radius: 8px; padding: 8px 10px; font: 600 13px var(--body); color: var(--text); background: var(--card); cursor: pointer; }
+#analytics-source[data-preview="true"] { border-color: var(--link); color: var(--link); }
+@media (max-width: 540px) {
+  .analytics-account:has(#analytics-source:not([hidden])) .analytics-environment { width: 100%; padding: 0; background: none; border: 0; }
+  #analytics-source { min-height: 40px; padding-inline: 6px; }
+}
 .analytics-account details { position: relative; }
 .analytics-account summary { color: var(--link); }
 .trust-panel { font-size: 14px; line-height: 1.5; }
@@ -57,6 +63,7 @@ body[data-page="admin-analytics"] .primary-nav a[aria-current="page"] { color: v
 .analytics-range .button { min-height: 44px; border-radius: 8px; box-shadow: none; }
 .analytics-range .button-primary, .trust-panel .button-primary { background: #215bcc; color: white; border-color: transparent; }
 .analytics-range select, .analytics-range input, .analytics-chart-choice select { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--field-border); border-radius: 8px; background: var(--card); color: var(--text); font: 500 14px/1.5 var(--body); caret-color: var(--link); }
+.analytics-range select, .analytics-chart-choice select { appearance: auto; }
 .analytics-range select:hover, .analytics-range input:hover, .analytics-chart-choice select:hover { border-color: var(--muted); }
 .analytics-note, .analytics-provider-note { color: var(--muted); font-size: 12px; line-height: 1.7; max-width: 90ch; }
 .analytics-note { margin: 16px 0 4px; }

@@ -24,7 +24,7 @@ function jwt(groups = ["admin"], exp = Date.now() / 1000 + 3600) {
 const settle = () => new Promise(resolve => setImmediate(resolve));
 async function boot(options = {}) {
   const elements = new Map(["analytics-main", "analytics-reports", "analytics-status", "analytics-access",
-    "analytics-range", "analytics-start", "analytics-end", "analytics-preset", "analytics-apply", "admin-sign-out",
+    "analytics-source", "analytics-range", "analytics-start", "analytics-end", "analytics-preset", "analytics-apply", "admin-sign-out",
     "analytics-tab-goatcounter", "analytics-tab-custom", "analytics-tab-seasons", "analytics-tab-search-console",
     "analytics-environment", "analytics-coverage", "analytics-trust", "analytics-trust-form", "analytics-password",
     "analytics-trust-label", "analytics-trust-submit", "analytics-trust-status", "analytics-forget"]
@@ -52,7 +52,8 @@ async function boot(options = {}) {
     AUTH_CONFIG: { analyticsClientId: "analytics-client", environment: options.environment || "dev", clientId: "same-existing-client", region: "us-east-1" },
     localStorage: storage(store), sessionStorage: storage(sessionStore),
     document: { getElementById: id => elements.get(id), createElement: tag => new Element(tag), createElementNS: (_ns, tag) => new Element(tag) },
-    location: { replace: url => redirects.push(url) },
+    location: { search: options.search || "", replace: url => redirects.push(url) },
+    history: { replaceState: (_state, _title, url) => { options.url = url; } },
     addEventListener: (name, callback) => { listeners[name] = callback; },
     ResizeObserver: class {
       constructor(callback) { this.callback = callback; this.disconnected = false; observers.push(this); }
@@ -67,12 +68,13 @@ async function boot(options = {}) {
           AccessToken: jwt(options.refreshedGroups), IdToken: "new-id-token", ExpiresIn: 3600 } }) };
       }
       const provider = url.split("?")[0].split("/").at(-1);
+      const sourceEnvironment = url.includes("preview=production") ? "prod" : options.environment || "dev";
       await options.beforeProvider?.(provider);
       const status = options.forbidden ? 403 : options.invalidRange && provider === "analytics" ? 400 : options.failedProvider === provider ? 503 : 200;
       return { status, ok: status === 200, json: async () => provider === "analytics" ?
         options.invalidRange ? { message: "Choose up to 93 days within the past year." } :
-        { providers: ["custom", "goatcounter", "seasons", "search-console"], environment: options.environment || "dev" } :
-        { provider, status: options.notConfigured === provider ? "not_configured" : "ok", metrics: [
+        { sourceEnvironment, providers: ["custom", "goatcounter", "seasons", "search-console"], environment: options.environment || "dev" } :
+        { provider, sourceEnvironment, status: options.notConfigured === provider ? "not_configured" : "ok", metrics: [
           { label: provider === "custom" ? "<img onerror=secret>" : "Visits", value: 100, format: "number" },
           { label: "CTR", value: .025, format: "percent" }], tables: [{ title: "Top pages",
           columns: [{ key: "page", label: "Page", format: "text" }], rows: [{ page: "<script>alert('private')</script>" }] }],
@@ -86,6 +88,43 @@ async function boot(options = {}) {
   await settle();
   return { elements, requests, redirects, store, listeners, context, observers };
 }
+
+test("production preview is explicit, applies to all four reports and stays off the prod dashboard", async () => {
+  const options = { search: "?preview=production" };
+  const app = await boot(options);
+  const source = app.elements.get("analytics-source");
+  assert.equal(source.hidden, false);
+  assert.equal(source.value, "prod");
+  assert.equal(app.requests.length, 5);
+  assert.ok(app.requests.every(r => r.url.includes("preview=production")));
+  assert.match(app.elements.get("analytics-environment").textContent, /dev dashboard/);
+  assert.match(app.elements.get("analytics-reports").text, /production pages only/);
+  source.value = "dev";
+  await source.listeners.change();
+  assert.equal(options.url, "/admin/analytics");
+  assert.ok(app.requests.slice(5).every(r => !r.url.includes("preview")));
+  assert.doesNotMatch(app.elements.get("analytics-reports").text, /production pages only/);
+  const prod = await boot({ environment: "prod", search: "?preview=production" });
+  assert.equal(prod.elements.get("analytics-source").hidden, true);
+  assert.ok(prod.requests.every(r => !r.url.includes("preview")));
+});
+
+test("source changes discard in-flight responses and reject mislabeled data", async () => {
+  let release;
+  const options = { beforeProvider: provider => provider === "goatcounter" && new Promise(resolve => { release = resolve; }) };
+  const app = await boot(options);
+  options.beforeProvider = null;
+  options.reports = { custom: { sourceEnvironment: "dev", note: "Wrong source" } };
+  const source = app.elements.get("analytics-source");
+  source.value = "prod";
+  await source.listeners.change();
+  release();
+  await settle();
+  assert.equal(options.url, "/admin/analytics?preview=production");
+  assert.match(app.elements.get("analytics-status").textContent, /3 of 4/);
+  assert.doesNotMatch(app.elements.get("analytics-reports").text, /Wrong source/);
+  assert.match(app.elements.get("analytics-reports").text, /production pages only/);
+});
 
 test("Today preset selects the current UTC day without changing completed-day presets", async () => {
   const app = await boot();
