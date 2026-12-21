@@ -6,6 +6,7 @@ const LEADERBOARD_SORT_META = {
   total: { label: "Total", numeric: true },
 };
 const DEFAULT_LEADERBOARD_SORT = { key: "rank", direction: "ascending" };
+const leaderboardNameOrder = new Intl.Collator(undefined, { sensitivity: "base" });
 const leaderboardSortStateByBody = new WeakMap();
 const leaderboardEntriesByBody = new WeakMap();
 const leaderboardModeByBody = new WeakMap();
@@ -59,7 +60,7 @@ function compareLeaderboardValues(first, second, numeric, direction) {
   }
   const comparison = numeric
     ? first - second
-    : String(first).localeCompare(String(second), undefined, { sensitivity: "base" });
+    : leaderboardNameOrder.compare(first, second);
   return comparison * direction;
 }
 
