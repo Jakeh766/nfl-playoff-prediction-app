@@ -24,6 +24,12 @@
   let selectedProvider = "goatcounter";
   let chartSequence = 0;
   let denied = false;
+  let generation = 0;
+  let retryTimer;
+  function cancelRetry() {
+    if (retryTimer) window.clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
 
   function clearReports() {
     for (const dispose of chartDisposers) dispose();
@@ -53,6 +59,7 @@
 
   function redirect() {
     denied = true;
+    cancelRetry();
     chartChoices.clear();
     main.hidden = true;
     clearReports();
@@ -209,39 +216,44 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
-  function trendChart(title, rows, key, type) {
-    const valid = rows.filter(row => numeric(row[key]));
-    if (!valid.length) return null;
+  function trendChart(rows, columns) {
+    const measured = row => columns.some(c => numeric(row[c.key]));
+    if (!rows.some(measured)) return null;
+    const title = columns.map(c => "Daily " + c.label.toLowerCase()).join(" and ");
     const figure = element("figure", undefined, "analytics-chart analytics-trend");
-    figure.append(element("figcaption", title));
-    const maximum = Math.max(...valid.map(row => Number(row[key]))) || 1;
+    const caption = element("figcaption");
+    const series = columns.map((column, i) => {
+      const maximum = Math.max(0, ...rows.map(row => numeric(row[column.key]) ? Number(row[column.key]) : 0)) || 1;
+      const side = i ? "right" : "left";
+      const label = element("span", "Daily " + column.label.toLowerCase(), "axis-title");
+      label.dataset.side = side;
+      caption.append(label);
+      const marker = svgElement("circle", { r: 5, class: "analytics-selected", "data-side": side, visibility: "hidden" });
+      return { ...column, maximum, side, marker };
+    });
     const dateKey = Object.keys(rows[0])[0];
     const plot = element("div", undefined, "analytics-plot");
     plot.tabIndex = 0;
     plot.setAttribute("role", "group");
-    plot.setAttribute("aria-label", `${title} interactive chart`);
-    const hint = element("p", "Hover or tap for values. Keyboard: use arrow keys, Home or End; Escape closes the tooltip.", "analytics-chart-hint");
+    plot.setAttribute("aria-label", title + " interactive chart");
+    const hint = element("p", "Use arrow keys, Home or End to inspect values. Escape closes the tooltip.", "analytics-sr-only");
     hint.id = `analytics-chart-hint-${++chartSequence}`;
     plot.setAttribute("aria-describedby", hint.id);
     const svg = svgElement("svg", { "aria-hidden": "true", preserveAspectRatio: "none" });
     const tooltip = element("div", undefined, "analytics-tooltip");
     tooltip.hidden = true;
     tooltip.setAttribute("role", "tooltip");
-    const date = element("span", undefined, "analytics-tooltip-date");
-    const value = element("strong");
-    const metric = element("span", title, "analytics-tooltip-metric");
-    tooltip.append(date, value, metric);
     const announcement = element("span", undefined, "analytics-sr-only");
     announcement.setAttribute("aria-live", "polite");
     announcement.setAttribute("aria-atomic", "true");
     plot.append(svg, tooltip, announcement);
-    figure.append(plot, hint);
-    let viewWidth = 540, width = 462, index = rows.findLastIndex(row => numeric(row[key]));
-    const left = 62, top = 24, height = 268;
-    let crosshair, marker;
+    figure.append(caption, plot, hint);
+    let viewWidth = 540, width, left, index = rows.findLastIndex(measured);
+    const top = 16, height = 278;
+    let crosshair;
     let focused = false, pinned = false;
     const xFor = i => left + (rows.length > 1 ? i / (rows.length - 1) : 0.5) * width;
-    const yFor = row => top + height * (1 - Number(row[key]) / maximum);
+    const yFor = (row, c) => top + height * (1 - Number(row[c.key]) / c.maximum);
     function dayLabel(day, full = false) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
       return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", ...(full ? { year: "numeric" } : {}),
@@ -249,64 +261,87 @@
     }
     function hide() {
       tooltip.hidden = true;
-      crosshair?.setAttribute("visibility", "hidden");
-      marker?.setAttribute("visibility", "hidden");
+      crosshair.setAttribute("visibility", "hidden");
+      for (const c of series) c.marker.setAttribute("visibility", "hidden");
     }
     function show(next, announce = false) {
       index = Math.max(0, Math.min(rows.length - 1, next));
-      const row = rows[index], measured = numeric(row[key]);
-      date.textContent = dayLabel(row[dateKey], true);
-      value.textContent = measured ? format(row[key], type) : "Unavailable";
-      metric.textContent = measured ? title : "No data for this day";
+      const row = rows[index], x = xFor(index);
+      tooltip.replaceChildren(element("span", dayLabel(row[dateKey], true), "analytics-tooltip-date"));
       tooltip.hidden = false;
-      const x = xFor(index);
       crosshair.setAttribute("x1", x); crosshair.setAttribute("x2", x);
       crosshair.setAttribute("visibility", "visible");
-      marker.setAttribute("visibility", measured ? "visible" : "hidden");
-      if (measured) { marker.setAttribute("cx", x); marker.setAttribute("cy", yFor(row)); }
-      // Keep the readout inside the chart at both edges, including narrow screens.
+      const spoken = [row[dateKey]];
+      for (const c of series) {
+        const hasValue = numeric(row[c.key]);
+        const value = format(row[c.key], c.format);
+        const line = element("div", undefined, "tooltip-row");
+        line.dataset.side = c.side;
+        line.append(element("strong", value), element("span", "Daily " + c.label.toLowerCase()));
+        tooltip.append(line);
+        spoken.push(c.label + " " + value);
+        c.marker.setAttribute("visibility", hasValue ? "visible" : "hidden");
+        if (hasValue) { c.marker.setAttribute("cx", x); c.marker.setAttribute("cy", yFor(row, c)); }
+      }
+      if (!measured(row)) tooltip.append(element("span", "No data for this day"));
       const tooltipWidth = tooltip.getBoundingClientRect().width || 180;
       tooltip.style.left = `${Math.max(4, Math.min(viewWidth - tooltipWidth - 4, x - tooltipWidth / 2))}px`;
-      if (announce) announcement.textContent = `${row[dateKey]}. ${title}: ${value.textContent}.`;
+      if (announce) announcement.textContent = spoken.join(". ");
+    }
+    function tick(c, value) {
+      if (c.format === "seconds") {
+        const unit = c.maximum >= 3600 ? 3600 : c.maximum >= 60 ? 60 : 1;
+        return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value / unit)} ${unit === 3600 ? "hr" : unit === 60 ? "min" : "sec"}`;
+      }
+      if (c.format === "number" && c.maximum >= 10000) return new Intl.NumberFormat(undefined,
+        { notation: "compact", maximumFractionDigits: 1 }).format(value);
+      return format(value, c.format);
     }
     function draw() {
       const measuredWidth = plot.getBoundingClientRect().width;
-      if (measuredWidth > 0) viewWidth = Math.max(240, measuredWidth);
-      width = viewWidth - left - 16;
+      if (measuredWidth > 0) viewWidth = Math.max(200, measuredWidth);
+      left = viewWidth < 450 ? 48 : 62;
+      width = viewWidth - left - (series.length > 1 ? left : 16);
       svg.setAttribute("viewBox", `0 0 ${viewWidth} 344`);
       svg.replaceChildren();
-      for (const fraction of type === "number" && maximum < 4 ? [0, 1] : [0, 0.25, 0.5, 0.75, 1]) {
+      for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
         const y = top + height * (1 - fraction);
         svg.append(svgElement("line", { x1: left, x2: left + width, y1: y, y2: y, class: "analytics-gridline" }));
-        const unit = maximum >= 3600 ? 3600 : maximum >= 60 ? 60 : 1;
-        const tick = type === "seconds" ? `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(maximum * fraction / unit)} ${unit === 3600 ? "hr" : unit === 60 ? "min" : "sec"}` : type === "number" && maximum >= 10_000 ?
-          new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(maximum * fraction) : format(maximum * fraction, type);
-        svg.append(svgElement("text", { x: left - 12, y: y + 4, "text-anchor": "end", class: "analytics-axis" }, tick));
       }
-      for (const i of [...new Set([0, ...(rows.length > 14 && viewWidth > 500 ? [Math.floor(rows.length / 2)] : []), rows.length - 1])]) {
-        svg.append(svgElement("text", { x: xFor(i), y: 324, "text-anchor": i === 0 ? "start" : i === rows.length - 1 ? "end" : "middle",
+      for (const c of series) {
+        const right = c.side === "right";
+        const steps = c.format === "number" ? Math.min(4, c.maximum) : 4;
+        for (let n = 0; n <= steps; n++) {
+          const raw = c.maximum * n / steps;
+          const value = c.format === "number" ? Math.round(raw) : raw;
+          svg.append(svgElement("text", { x: right ? left + width + 7 : left - 7,
+            y: top + height * (1 - value / c.maximum) + 4, "text-anchor": right ? "start" : "end",
+            class: "analytics-axis", "data-side": c.side }, tick(c, value)));
+        }
+        let segment = [];
+        function flush() {
+          if (!segment.length) return;
+          svg.append(svgElement("polyline", { points: segment.join(" "), class: "analytics-line", "data-side": c.side }));
+          segment = [];
+        }
+        rows.forEach((row, i) => {
+          if (!numeric(row[c.key])) { flush(); return; }
+          const x = xFor(i), y = yFor(row, c);
+          segment.push(`${x},${y}`);
+          const isolated = !numeric(rows[i - 1]?.[c.key]) && !numeric(rows[i + 1]?.[c.key]);
+          svg.append(svgElement("circle", { cx: x, cy: y, r: isolated || rows.length < 10 ? 3 : 1,
+            class: "analytics-point", "data-side": c.side }));
+        });
+        flush();
+      }
+      const intervals = Math.min(rows.length - 1, Math.max(1, Math.floor(width / 96)));
+      for (let n = 0; n <= intervals; n++) {
+        const i = intervals ? Math.round(n * (rows.length - 1) / intervals) : 0;
+        svg.append(svgElement("text", { x: xFor(i), y: 324, "text-anchor": !intervals ? "middle" : !n ? "start" : n === intervals ? "end" : "middle",
           class: "analytics-axis" }, dayLabel(rows[i][dateKey])));
       }
-      let segment = [];
-      function flush() {
-        if (!segment.length) return;
-        if (segment.length > 1) svg.append(svgElement("polygon", { points: `${segment[0].split(",")[0]},${top + height} ${segment.join(" ")} ${segment.at(-1).split(",")[0]},${top + height}`,
-          class: "analytics-area" }));
-        svg.append(svgElement("polyline", { points: segment.join(" "), class: "analytics-line" }));
-        segment = [];
-      }
-      rows.forEach((row, i) => {
-        if (!numeric(row[key])) { flush(); return; }
-        segment.push(`${xFor(i)},${yFor(row)}`);
-      });
-      flush();
-      rows.forEach((row, i) => {
-        if (numeric(row[key])) svg.append(svgElement("circle", { cx: xFor(i), cy: yFor(row), r: rows.length > 45 ? 2 : 3,
-          class: "analytics-point" }));
-      });
       crosshair = svgElement("line", { y1: top, y2: top + height, class: "analytics-crosshair", visibility: "hidden" });
-      marker = svgElement("circle", { r: 5, class: "analytics-selected", visibility: "hidden" });
-      svg.append(crosshair, marker);
+      svg.append(crosshair, ...series.map(c => c.marker));
       if (!tooltip.hidden) show(index);
     }
     function pointAt(event) {
@@ -337,37 +372,86 @@
     }
     return figure;
   }
-  function dailyCharts(report, provider) {
+  function dailyCharts(report, provider, metrics) {
     const group = element("div", undefined, "analytics-daily");
-    const options = report.columns.filter(column => column.format !== "text" && column.key !== "cumulative");
+    const options = report.columns.filter(c => c.format !== "text" && c.key !== "cumulative");
     if (!report.rows.length || !options.length) return group;
     const controls = element("div", undefined, "analytics-chart-controls");
-    const label = element("label", "Metric", "analytics-chart-choice");
-    const select = element("select");
-    select.setAttribute("aria-label", `Daily metric for ${names[provider]}`);
-    for (const column of options) {
-      const option = element("option", column.label);
-      option.value = column.key;
-      select.append(option);
-    }
-    const choiceKey = `${provider}:${report.title}`;
-    const choice = chartChoices.get(choiceKey);
-    select.value = options.some(column => column.key === choice?.metric) ? choice.metric : report.series?.[0] || options[0].key;
-    label.append(select);
-    controls.append(label);
     const plots = element("div", undefined, "analytics-trends");
-    const note = element("p", "Gaps mean unavailable. Recent days may be partial.", "analytics-chart-note");
+    const choiceKey = `${provider}:${report.title}`;
+    const find = key => options.find(c => c.key === key);
+    const defaults = { goatcounter: ["sessions", "pageviews"], "search-console": ["clicks", "impressions"],
+      custom: [report.series?.[0] || options[0].key, "bracket_saved"] };
+    let selected = (chartChoices.get(choiceKey) || defaults[provider]).filter(find);
+    if (!selected.length) selected = [options[0].key];
+    const cards = new Map();
+    const selects = [];
     let currentChart;
     function draw() {
       if (currentChart) chartCleanup.get(currentChart)?.();
-      plots.replaceChildren();
-      const column = options.find(item => item.key === select.value) || options[0];
-      chartChoices.set(choiceKey, { metric: column.key });
-      currentChart = trendChart(`Daily ${column.label.toLowerCase()}`, report.rows, column.key, column.format);
-      plots.append(currentChart || element("p", "No measured days for this metric in the selected range.", "analytics-empty"));
+      if (provider !== "custom") selected.sort((a, b) => options.indexOf(find(a)) - options.indexOf(find(b)));
+      chartChoices.set(choiceKey, selected);
+      for (const [key, card] of cards) {
+        const index = selected.indexOf(key);
+        card.setAttribute("aria-pressed", String(index >= 0));
+        card.dataset.side = ["left", "right"][index] || "";
+        card.setAttribute("aria-disabled", String(index === 0 && selected.length === 1));
+      }
+      selects.forEach((select, i) => { select.value = selected[i] || ""; });
+      currentChart = trendChart(report.rows, selected.map(find));
+      plots.replaceChildren(currentChart || element("p", "No measured days for these metrics.", "analytics-empty"));
     }
-    select.addEventListener("change", draw);
-    group.append(controls, plots, note);
+    if (provider === "custom") {
+      for (const i of options.length > 1 ? [0, 1] : [0]) {
+        const label = element("label", i ? "Compare with" : "Metric", "analytics-chart-choice");
+        const select = element("select");
+        select.setAttribute("aria-label", i ? "Compare activity with" : `Daily metric for ${names[provider]}`);
+        if (i) {
+          const none = element("option", "None");
+          none.value = "";
+          select.append(none);
+        }
+        for (const c of options) {
+          const option = element("option", c.label);
+          option.value = c.key;
+          select.append(option);
+        }
+        select.addEventListener("change", () => {
+          selected[i] = select.value;
+          selected = [...new Set(selected.filter(Boolean))];
+          draw();
+        });
+        selects.push(select);
+        label.append(select);
+        controls.append(label);
+      }
+    } else {
+      controls.className += " metric-strip";
+      for (const c of options) {
+        const metric = metrics.find(m => m.label === (c.key === "sessions" ? "Distinct visitors / sessions" : c.label));
+        const card = element("button", undefined, "metric-card");
+        card.type = "button";
+        card.append(element("span", c.label));
+        if (metric) card.append(element("strong", format(metric.value, metric.format)));
+        card.addEventListener("click", () => {
+          if (selected.includes(c.key)) {
+            if (selected.length === 1) return;
+            selected = selected.filter(key => key !== c.key);
+          } else selected = [...selected.slice(0, 1), c.key];
+          draw();
+        });
+        cards.set(c.key, card);
+        controls.append(card);
+      }
+      for (const metric of metrics.filter(m => m.label === "Average session duration")) {
+        const card = element("div", undefined, "metric-card");
+        card.append(element("span", metric.label), element("strong", format(metric.value, metric.format)));
+        controls.append(card);
+      }
+    }
+    group.append(controls, plots);
+    const tip = provider === "custom" ? "" : "Select up to two metrics. ";
+    group.append(element("p", tip + "Gaps indicate missing data.", "analytics-chart-note"));
     draw();
     return group;
   }
@@ -457,7 +541,7 @@
     const sessions = traffic?.metrics?.find(metric => metric.label === "Distinct visitors / sessions")?.value;
     const matchingDates = [activity, traffic].every(report => report?.range?.timezone === "UTC" &&
       report.range.start === selectedRange.get("start") && report.range.end === selectedRange.get("end"));
-    const available = activity.status === "ok" && traffic?.status === "ok" && matchingDates &&
+    const available = activity.status === "ok" && traffic?.status === "ok" && !traffic.partialRange && !traffic.stale && !activity.stale && matchingDates &&
       Number.isFinite(total) && total >= 0 && Number.isSafeInteger(sessions) && sessions > 0;
     return { label: "Estimated active engagement time per session", value: available ? total / sessions : null, format: "seconds",
       note: "Estimate: total active time ÷ GoatCounter distinct sessions for the same dates. Page coverage, delivery and freshness differ; individual sessions are not matched." +
@@ -469,14 +553,14 @@
     const title = element("div", undefined, "analytics-provider-title");
     title.append(element("h2", names[data.provider]), element("span", coverage[data.provider][0], "analytics-scope"));
     heading.append(title);
-    const states = { ok: data.cached ? "Cached report" : "Report ready", not_configured: "Setup needed",
+    const states = { ok: data.stale ? "Refresh delayed" : data.exportPending ? "Partial data" : data.cached ? "Cached report" : "Report ready", not_configured: "Setup needed",
       unavailable: "Unavailable", updating: "Refreshing" };
     const state = element("span", states[data.status] || "Unavailable", "analytics-provider-state");
     state.dataset.state = data.status;
     const tab = tabs[order.indexOf(data.provider)];
     const tabState = tab.querySelector(".analytics-tab-state");
-    tabState.textContent = data.status === "ok" ? "Ready" : states[data.status] || "Unavailable";
-    tab.dataset.state = data.status;
+    tabState.textContent = data.status === "ok" && !data.stale && !data.exportPending ? "Ready" : states[data.status] || "Unavailable";
+    tab.dataset.state = data.stale || data.exportPending ? "updating" : data.status;
     heading.append(state);
     section.append(heading);
     section.append(element("p", coverage[data.provider][1], "analytics-provider-coverage"));
@@ -508,6 +592,17 @@
       }
       return list;
     }
+    if (data.stale || data.exportPending || data.partialRange || data.range?.start < data.trackingStart) {
+      const notice = [];
+      if (data.stale) notice.push(data.message);
+      if (data.range?.start < data.trackingStart) notice.push(data.range.end < data.trackingStart
+        ? `Tracking began ${data.trackingStart} (UTC), after these dates. Choose a later range for sessions and pageviews.`
+        : `Tracking began ${data.trackingStart} (UTC). Traffic totals cover only the measured days.`);
+      if (data.exportPending) notice.push("Session data is delayed. Showing unique visits by page while we retry.");
+      if (data.partialRange && data.exportAsOf?.slice(0, 10) < data.range?.end) notice.push("Data through " + data.exportAsOf.slice(0, 10) + " UTC.");
+      section.append(element("p", notice.join(" "), "analytics-notice"));
+    }
+    const strip = ["goatcounter", "search-console"].includes(data.provider) && data.tables?.some(t => t.chart === "trend" && t.rows.length);
     if (data.provider === "custom" && data.metrics?.length === 9) {
       const groups = element("div", undefined, "analytics-metric-groups");
       for (const [heading, labels] of [["Accounts & access", ["Sign-ins", "Accounts created", "Accounts deleted"]],
@@ -518,7 +613,7 @@
         groups.append(group);
       }
       section.append(groups);
-    } else if (data.metrics?.length) section.append(metricList(data.metrics));
+    } else if (!strip && data.metrics?.length) section.append(metricList(data.metrics));
     if (data.provider === "seasons") {
       section.append(element("p", "Whole-season totals. People are members with saved brackets; a person in multiple groups counts once under People competing and once per group under Group entries. Group sizes count these competitors. Historical totals use archived competitions; deleted or unsaved brackets are not included.", "analytics-provider-coverage"));
       if (data.groupScoringNote) section.append(element("p", data.groupScoringNote, "analytics-provider-coverage"));
@@ -526,6 +621,9 @@
     if (data.note) {
       const guide = element("details", undefined, "analytics-explainer");
       guide.append(element("summary", "Definitions and coverage"), element("p", data.note, "analytics-provider-note"));
+      if (strip) for (const metric of data.metrics || []) {
+        if (metric.note) guide.append(element("p", metric.label + " — " + metric.note));
+      }
       section.append(guide);
     }
     let updateEngagement;
@@ -540,7 +638,7 @@
     const searchBreakdowns = [];
     for (const report of data.tables || []) {
       const breakdown = element("div", undefined, "analytics-breakdown");
-      const chart = report.chart === "trend" ? dailyCharts(report, data.provider) :
+      const chart = report.chart === "trend" ? dailyCharts(report, data.provider, data.metrics || []) :
         data.provider === "goatcounter" ? tableChart(report) : null;
       if (chart) breakdown.append(chart);
       // Charts expose exact values through their controls and legend, without duplicate tables.
@@ -602,6 +700,8 @@
       breakdowns.append(explorer);
     }
     section.append(breakdowns);
+    const details = section.querySelector(".analytics-explainer");
+    if (details) section.append(details);
     return updateEngagement;
   }
   function dates(days = 28, includeToday = false) {
@@ -619,6 +719,8 @@
   async function loadReports(event) {
     event?.preventDefault();
     if (denied) return;
+    const revision = ++generation;
+    cancelRetry();
     apply.disabled = true;
     clearReports();
     for (const tab of tabs) { tab.dataset.state = "updating"; tab.querySelector(".analytics-tab-state").textContent = "Loading"; }
@@ -629,7 +731,7 @@
       if (!token || !isAdmin(token)) { redirect(); return; }
       const params = new URLSearchParams({ start: start.value, end: end.value });
       const session = await api(`/api/admin/analytics?${params}`, token);
-      if (denied) return;
+      if (denied || revision !== generation) return;
       const production = session.environment === "prod";
       coverage.goatcounter = production ? ["Production traffic", "GoatCounter · production pages only"] : ["Dev traffic", "GoatCounter"];
       coverage.custom = [production ? "Production activity" : "Dev activity", "First-party AWS"];
@@ -644,8 +746,8 @@
       clearReports();
       const providers = order.filter(provider => session.providers.includes(provider));
       const loaded = new Map();
-      let available = 0;
-      await Promise.allSettled(providers.map(async provider => {
+      const sections = new Map();
+      for (const provider of providers) {
         const section = element("section", undefined, "analytics-provider");
         section.dataset.provider = provider;
         section.id = `analytics-panel-${provider}`;
@@ -655,25 +757,52 @@
         section.hidden = provider !== selectedProvider;
         section.append(element("h2", names[provider]), element("div", undefined, "analytics-skeleton"), element("p", "Loading report…", "analytics-empty"));
         reports.append(section);
+        sections.set(provider, section);
+      }
+      async function fill(provider, token) {
+        const section = sections.get(provider);
         let data;
         try { data = await api(`/api/admin/analytics/${provider}?${params}`, token); }
         catch (_error) { data = { provider, status: "unavailable", message: "This report could not be loaded. Try again later." }; }
-        if (denied) return;
+        if (denied || revision !== generation) return;
+        if (data.status === "unavailable" && loaded.get(provider)?.data.stale) return;
+        chartCleanup.get(section.querySelector(".analytics-trend"))?.();
         const updateEngagement = renderProvider(section, { ...data, provider });
         loaded.set(provider, { data, updateEngagement });
-        if (data.status === "ok") available++;
-      }));
-      if (!denied) {
+      }
+      async function refresh(pending, credential, attempt) {
+        await Promise.allSettled(pending.map(provider => fill(provider, credential)));
+        if (denied || revision !== generation) return;
         const activity = loaded.get("custom");
         activity?.updateEngagement?.(engagementEstimate(activity.data, loaded.get("goatcounter")?.data, params));
+        const available = [...loaded.values()].filter(({ data }) => data.status === "ok").length;
+        const delayed = providers.filter(provider => {
+          const data = loaded.get(provider)?.data;
+          return data?.retryAfter || data?.status === "unavailable";
+        });
+        status.textContent = `${available} of ${providers.length} reports available`;
+        if (!delayed.length || attempt >= 2) return;
+        status.textContent += " · Retrying in a minute";
+        retryTimer = window.setTimeout(async () => {
+          if (denied || generation !== revision || start.value !== params.get("start") || end.value !== params.get("end")) return;
+          try {
+            const renewed = await accessToken();
+            if (denied || generation !== revision) return;
+            if (!renewed || !isAdmin(renewed)) { redirect(); return; }
+            await refresh(delayed, renewed, attempt + 1);
+          } catch {
+            if (generation === revision) status.textContent = "Refresh interrupted. Update reports to retry.";
+          }
+        }, 62000);
       }
-      if (!denied) status.textContent = `${available} of ${providers.length} provider reports available. Update reports to retry; cached data is reused.`;
+      await refresh(providers, token, 0);
     } catch (error) {
-      if (!denied) {
-        access.textContent = "Reports could not be loaded. Reload this page to retry.";
+      if (!denied && revision === generation) {
+        access.hidden = false;
+        access.textContent = "Could not load reports. Check your connection and reload to retry.";
         status.textContent = error.message;
       }
-    } finally { apply.disabled = false; reports.setAttribute("aria-busy", "false"); }
+    } finally { if (revision === generation) { apply.disabled = false; reports.setAttribute("aria-busy", "false"); } }
   }
   // A logout or loss of admin membership in another tab clears rendered data.
   window.addEventListener("pageshow", event => {
@@ -704,10 +833,11 @@
     redirect();
   });
   preset.addEventListener("change", () => {
+    cancelRetry();
     if (preset.value === "today") dates(1, true);
     else if (preset.value !== "custom") dates(Number(preset.value));
   });
-  for (const input of [start, end]) input.addEventListener("change", () => { preset.value = "custom"; });
+  for (const input of [start, end]) input.addEventListener("change", () => { cancelRetry(); preset.value = "custom"; });
   form.addEventListener("submit", loadReports);
   dates();
   if (!["dev", "prod"].includes(window.AUTH_CONFIG?.environment)) redirect();

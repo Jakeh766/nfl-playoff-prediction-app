@@ -46,6 +46,8 @@ async function boot(options = {}) {
   const listeners = {};
   const observers = [];
   const context = {
+    setTimeout(callback, delay) { options.retry = { callback, delay }; return 1; },
+    clearTimeout() { options.retry = null; },
     URLSearchParams, AbortSignal, Intl, Date, Object, atob: value => Buffer.from(value, "base64").toString("utf8"),
     AUTH_CONFIG: { analyticsClientId: "analytics-client", environment: options.environment || "dev", clientId: "same-existing-client", region: "us-east-1" },
     localStorage: storage(store), sessionStorage: storage(sessionStore),
@@ -213,6 +215,19 @@ test("rejected date updates remove stale reports and show an actionable error", 
   assert.equal(app.redirects.length, 0);
 });
 
+test("background retries update only the failed report and stop after recovery", async () => {
+  const options = { failedProvider: "goatcounter" };
+  const app = await boot(options);
+  const activity = app.elements.get("analytics-reports").children[1];
+  assert.ok(options.retry.delay >= 60000);
+  options.failedProvider = null;
+  await options.retry.callback();
+  assert.equal(app.requests.length, 6);
+  assert.match(app.requests[5].url, /goatcounter/);
+  assert.equal(activity, app.elements.get("analytics-reports").children[1]);
+  assert.match(app.elements.get("analytics-status").textContent, /4 of 4/);
+});
+
 test("one failing provider leaves other reports readable and setup states visible", async () => {
   const app = await boot({ failedProvider: "goatcounter", notConfigured: "search-console" });
   assert.equal(app.redirects.length, 0);
@@ -376,17 +391,42 @@ test("daily charts keep all 93 days, gaps and exact daily values without cumulat
   assert.match(nodes(section).find(node => node.className === "analytics-tooltip").text, /day-92.*1.*Daily actions/);
   assert.equal(nodes(section).filter(node => node.tag === "tbody").length, 0);
 });
+test("search opens on clicks and impressions and can compare CTR with position without refetching", async () => {
+  const columns = ["clicks", "impressions", "ctr", "position"].map(key =>
+    ({ key, label: key, format: key === "ctr" ? "percent" : "number" }));
+  const app = await boot({ reports: { "search-console": { tables: [{ title: "Daily search", chart: "trend",
+    columns: [{ key: "date", format: "text" }, ...columns],
+    rows: [{ date: "2026-10-01", clicks: 0, impressions: 200, ctr: 0.125, position: 4 }] }] } } });
+  const section = app.elements.get("analytics-reports").children[3];
+  const cards = nodes(section).filter(node => node.className === "metric-card");
+  const active = () => cards.filter(node => node["aria-pressed"] === "true").map(node => node.children[0].text);
+  assert.deepEqual(active(), ["clicks", "impressions"]);
+  cards[0].listeners.click();
+  cards[2].listeners.click();
+  cards[1].listeners.click();
+  cards[3].listeners.click();
+  assert.deepEqual(active(), ["ctr", "position"]);
+  const plot = nodes(section).find(node => node.className === "analytics-plot");
+  plot.focus();
+  assert.match(plot.text, /12.5%.*Daily ctr.*4.*Daily position/);
+  assert.equal(app.requests.length, 5);
+});
+
 test("daily metric controls change charts and never sum distinct sessions or rates", async () => {
   const app = await boot({ reports: { goatcounter: { tables: [{ title: "Daily traffic", chart: "trend", series: ["pageviews"],
     columns: [{ key: "day", label: "Day", format: "text" }, { key: "sessions", label: "Distinct sessions", format: "number" },
       { key: "pageviews", label: "Pageviews", format: "number" }],
     rows: [{ day: "2026-10-01", sessions: 2, pageviews: 3 }, { day: "2026-10-02", sessions: 2, pageviews: 4 }] }] } } });
   const section = app.elements.get("analytics-reports").children.find(node => node.dataset.provider === "goatcounter");
-  const select = nodes(section).find(node => node.tag === "select");
-  assert.equal(nodes(section).filter(node => node.tag === "figure").length, 1);
-  assert.equal(nodes(section).filter(node => node.tag === "select").length, 1);
-  assert.match(section.text, /Daily pageviews/);
-  select.value = "sessions"; select.listeners.change();
+  const cards = nodes(section).filter(node => node.className === "metric-card");
+  assert.equal(cards.length, 2);
+  assert.equal(nodes(section).filter(node => node.tag === "polyline").length, 2);
+  const plot = nodes(section).find(node => node.className === "analytics-plot");
+  plot.focus();
+  assert.match(plot.text, /2.*Daily distinct sessions.*4.*Daily pageviews/);
+  cards[1].listeners.click();
+  assert.equal(nodes(section).filter(node => node.tag === "polyline").length, 1);
+  assert.equal(cards[1]["aria-pressed"], "false");
   assert.equal(nodes(section).filter(node => node.tag === "figure").length, 1);
   assert.match(section.text, /Daily distinct sessions/);
   assert.doesNotMatch(section.text, /Cumulative/);
@@ -478,7 +518,7 @@ test("active-time estimate uses range-wide distinct sessions in dev and prod, wi
 
 test("estimate stays unavailable for missing, invalid, zero or mismatched inputs while the total remains visible", async () => {
   for (const [total, sessions, extra] of [[150, 0], [150, null], [null, 3], [150, -1], [150, 1.5],
-    [150, "3"], [-150, 3], [Infinity, 3], [150, 3, { status: "updating" }],
+    [150, "3"], [-150, 3], [Infinity, 3], [150, 3, { status: "updating" }], [150, 3, { partialRange: true }], [150, 3, { stale: true }],
     [150, 3, { range: { start: "2026-01-01", end: "2026-01-02", timezone: "UTC" } }],
     [150, 3, { range: { timezone: "local" } }]]) {
     const app = await boot({ environment: "prod", reports: {

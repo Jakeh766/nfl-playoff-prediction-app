@@ -5,7 +5,9 @@ that environment's `admin` group. After explicitly approved production promotion
 production is at `https://predictplayoffs.com/admin/analytics`.
 The unindexed static shell contains no reports, credentials or public tracking.
 Every report requires API Gateway-verified Cognito claims and server-side admin
-authorization. Authentication session format and storage are unchanged.
+authorization. Admins can open **Trust this device** and confirm their password to remember analytics
+for up to 90 days in this browser. Use **Forget this device** to revert to the regular
+seven-day session. The dedicated client is accepted only on analytics API routes.
 
 ## Four sections
 
@@ -67,7 +69,10 @@ totals. The admin runtime policy grants `dynamodb:Scan` on only that environment
 15-minute cache is shared across date selections. No names, account IDs, group IDs,
 passwords, invite codes or picks are included in the report.
 
-Metric selectors show the full daily range; cumulative graph views are not shown.
+Traffic starts with sessions and pageviews. Search starts with clicks and impressions.
+Select one or two metric cards to change the chart. Activity has two metric selectors.
+The blue line uses the left scale and the dashed purple line uses the right scale.
+Changing dates preserves the selection. The daily chart omits cumulative totals.
 Hover or tap a graph for its nearest day's exact value. Focus a graph
 and use Left/Right, Home/End, or Escape to explore or dismiss the readout with a
 keyboard. The selected section and metric survive date updates only in
@@ -283,7 +288,9 @@ to the current config parameter, preserving `search_console` and other settings.
 Record the production collector activation time in `sessions_started_at`, rather
 than copying dev's historical start. Do not modify the Google credential parameter
 or dev parameters. Production has no historical traffic before activation; use
-Today (UTC) to verify new views. Full-range metrics require collection coverage.
+Today (UTC) to verify new views. For overlapping dates, the dashboard reports totals from the start of tracking,
+labels the partial coverage, and leaves unmeasured days blank. The active-time
+estimate is suppressed for incomplete or stale traffic totals.
 
 Create both production parameters as **Standard SecureString** in `us-east-1`
 with the default AWS-managed `aws/ssm` key. The Google parameter takes the complete
@@ -310,8 +317,12 @@ read access (Restricted is sufficient). No domain delegation or project Editor
 role is needed. Obsolete provider settings are ignored and can be removed
 privately from the appropriate parameter. Preserve the existing working Google setup.
 
-The existing DynamoDB cache lasts 15 minutes, with five-minute error/setup
-cooldowns and conditional refresh leases. Config reloads after five minutes.
+The private DynamoDB cache uses a 15-minute freshness window, five-minute setup
+cooldown and conditional refresh leases. Refresh errors retry after a minute.
+For up to 24 hours a failed refresh can reuse the last success for that exact
+report and range with its original timestamp and an explicit warning. An open
+dashboard retries delayed reports twice. Traffic reads the hourly export first,
+using the stats endpoints only when it needs per-page fallback data. Config reloads after five minutes.
 Traffic export preparation retries after 30 seconds; failed exports use 60 seconds.
 An hourly export reservation is shared across environments, ranges and Lambda containers,
 including uncertain failed creation. Four requests/second and one bounded GET

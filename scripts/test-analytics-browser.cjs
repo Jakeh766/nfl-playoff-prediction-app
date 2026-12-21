@@ -30,8 +30,8 @@ const reports = {
     ...["NFL", "NBA"].map(sport => table(`Current ${sport} group scoring modes (24 total groups)`, [column("mode", "Scoring mode", "text"), column("groups", "Groups"), column("share", "% of total groups", "percent")], [{ mode: "Classic", groups: 18, share: .75 }, { mode: "Upset Edge", groups: 6, share: .25 }]))] },
   "search-console": { metrics: [metric("Clicks", 324), metric("Impressions", 6840), metric("CTR", .047, "percent"), metric("Average position", 12.4, "decimal")],
     tables: [{ title: "Daily search", chart: "trend", series: ["clicks"],
-      columns: [column("day", "Day", "text"), column("clicks", "Clicks"), column("impressions", "Impressions")],
-      rows: daily.rows.map(row => ({ day: row.day, clicks: row.sessions, impressions: row.pageviews })) },
+      columns: [column("day", "Day", "text"), column("clicks", "Clicks"), column("impressions", "Impressions"), column("ctr", "CTR", "percent"), column("position", "Average position", "decimal")],
+      rows: daily.rows.map(row => ({ day: row.day, clicks: row.sessions, impressions: row.pageviews, ctr: 0.047, position: 12.4 })) },
       ...["query", "page", "country", "device"].map(key => table(`Search by ${key}`, [column(key, key, "text"), column("clicks", "Clicks")], [{ [key]: key === "query" ? "NFL playoff predictions" : key, clicks: 32 }]))] },
 };
 const server = http.createServer((request, response) => {
@@ -53,7 +53,7 @@ const server = http.createServer((request, response) => {
       const page = await context.newPage();
       const errors = [], requests = [];
       page.on("pageerror", error => errors.push(error.message));
-      await page.route("**/auth-config.js", route => route.fulfill({ contentType: "application/javascript", body: 'window.AUTH_CONFIG = { environment: "dev", clientId: "fixture", region: "us-east-1" };' }));
+      await page.route("**/auth-config.js", route => route.fulfill({ contentType: "application/javascript", body: 'window.AUTH_CONFIG = { environment: "dev", analyticsClientId: "trust", clientId: "fixture", region: "us-east-1" };' }));
       await page.route("**/api/admin/analytics**", route => {
         const url = new URL(route.request().url());
         requests.push(url.pathname);
@@ -93,11 +93,16 @@ const server = http.createServer((request, response) => {
           await panel.locator(".analytics-tooltip").waitFor({ state: "visible" });
           assert.equal((await plot.boundingBox()).height, 344);
           await plot.press("Escape");
-          const select = panel.locator(".analytics-chart-controls select");
-          const option = select.locator("option").nth(1);
-          const label = await option.textContent();
-          await select.selectOption(await option.getAttribute("value"));
-          await panel.getByText(`Daily ${label.toLowerCase()}`, { exact: true }).first().waitFor();
+          if (provider === "custom") {
+            await panel.getByLabel("Compare activity with").selectOption("bracket_saved");
+          } else {
+            const cards = panel.locator("button.metric-card");
+            assert.equal(await panel.locator('[aria-pressed="true"]').count(), 2);
+            await cards.nth(1).click();
+            assert.equal(await panel.locator('[aria-pressed="true"]').count(), 1);
+            await cards.nth(1).click();
+          }
+          assert.equal(await plot.locator(".analytics-selected").count(), 2);
         }
       }
       assert.equal(requests.length, 5, "section and chart controls must not fetch");
