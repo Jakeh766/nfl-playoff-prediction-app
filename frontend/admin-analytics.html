@@ -32,7 +32,21 @@
     <main id="analytics-main" class="analytics-main" hidden>
       <div class="analytics-heading">
         <div><h1>Analytics</h1><p>Explore visits, product activity and search performance.</p></div>
-        <span id="analytics-environment" class="analytics-environment">Private dashboard</span>
+        <div class="analytics-account">
+          <span id="analytics-environment" class="analytics-environment">Private dashboard</span>
+          <details id="analytics-trust" hidden>
+            <summary id="analytics-trust-label">Trust this device</summary>
+            <div class="trust-panel">
+              <form id="analytics-trust-form" method="post">
+                <p>Keep analytics signed in for 90 days on this browser. Use only on your own device.</p>
+                <label>Confirm your password<input type="password" id="analytics-password" autocomplete="current-password" required /></label>
+                <button class="button button-primary" id="analytics-trust-submit" type="submit">Trust for 90 days</button>
+              </form>
+              <p role="status" id="analytics-trust-status"></p>
+              <button type="button" class="button button-ghost" id="analytics-forget" hidden>Forget this device</button>
+            </div>
+          </details>
+        </div>
       </div>
       <div class="analytics-toolbar">
         <form id="analytics-range" class="analytics-range" aria-label="Report date range">

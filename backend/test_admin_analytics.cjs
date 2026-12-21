@@ -19,14 +19,15 @@ class Element {
   get text() { return [this.textContent || "", ...this.children.map(child => child.text)].join(" "); }
 }
 function jwt(groups = ["admin"], exp = Date.now() / 1000 + 3600) {
-  return `header.${Buffer.from(JSON.stringify({ "cognito:groups": groups, exp })).toString("base64url")}.signature`;
+  return `header.${Buffer.from(JSON.stringify({ "cognito:groups": groups, exp, sub: "test-admin", username: "admin" })).toString("base64url")}.signature`;
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 async function boot(options = {}) {
   const elements = new Map(["analytics-main", "analytics-reports", "analytics-status", "analytics-access",
     "analytics-range", "analytics-start", "analytics-end", "analytics-preset", "analytics-apply", "admin-sign-out",
     "analytics-tab-goatcounter", "analytics-tab-custom", "analytics-tab-seasons", "analytics-tab-search-console",
-    "analytics-environment", "analytics-coverage"]
+    "analytics-environment", "analytics-coverage", "analytics-trust", "analytics-trust-form", "analytics-password",
+    "analytics-trust-label", "analytics-trust-submit", "analytics-trust-status", "analytics-forget"]
     .map(id => [id, new Element()]));
   elements.get("analytics-main").hidden = true;
   for (const provider of ["goatcounter", "custom", "seasons", "search-console"]) {
@@ -46,7 +47,7 @@ async function boot(options = {}) {
   const observers = [];
   const context = {
     URLSearchParams, AbortSignal, Intl, Date, Object, atob: value => Buffer.from(value, "base64").toString("utf8"),
-    AUTH_CONFIG: { environment: options.environment || "dev", clientId: "same-existing-client", region: "us-east-1" },
+    AUTH_CONFIG: { analyticsClientId: "analytics-client", environment: options.environment || "dev", clientId: "same-existing-client", region: "us-east-1" },
     localStorage: storage(store), sessionStorage: storage(sessionStore),
     document: { getElementById: id => elements.get(id), createElement: tag => new Element(tag), createElementNS: (_ns, tag) => new Element(tag) },
     location: { replace: url => redirects.push(url) },
@@ -60,6 +61,7 @@ async function boot(options = {}) {
       requests.push({ url, request });
       if (url.startsWith("https://cognito-idp.")) {
         return { ok: !options.refreshFails, json: async () => ({ AuthenticationResult: {
+          ...(JSON.parse(request.body).AuthFlow === "USER_PASSWORD_AUTH" ? { RefreshToken: "long-lived" } : {}),
           AccessToken: jwt(options.refreshedGroups), IdToken: "new-id-token", ExpiresIn: 3600 } }) };
       }
       const provider = url.split("?")[0].split("/").at(-1);
@@ -149,6 +151,35 @@ test("expired sessions refresh through the existing client and persist the compa
   const removed = await boot({ exp: Date.now() / 1000 - 10, refreshedGroups: ["member"] });
   assert.deepEqual(removed.redirects, ["/"]);
   assert.equal(removed.requests.length, 1);
+});
+
+test("analytics trust is opt-in, uses its own client and survives player expiry until forgotten", async () => {
+  const app = await boot();
+  const key = "road-to-bowl.analytics.trusted";
+  const password = app.elements.get("analytics-password");
+  assert.equal(app.store.has(key), false);
+  password.value = "test-password";
+  await app.elements.get("analytics-trust-form").listeners.submit({ preventDefault() {} });
+  assert.equal(password.value, "");
+  assert.equal(JSON.parse(app.requests[5].request.body).ClientId, "analytics-client");
+  assert.equal(app.requests[6].url, "/api/admin/analytics");
+  assert.equal(app.store.get(key).includes("test-password"), false);
+  app.store.delete("road-to-bowl.auth.session");
+  app.store.set(key, JSON.stringify({ ...JSON.parse(app.store.get(key)), expiresAt: 1 }));
+  await app.elements.get("analytics-range").listeners.submit({ preventDefault() {} });
+  assert.equal(JSON.parse(app.requests[7].request.body).ClientId, "analytics-client");
+  assert.equal(app.redirects.length, 0);
+  app.elements.get("analytics-forget").listeners.click();
+  await settle();
+  assert.equal(app.store.has(key), false);
+  assert.deepEqual(app.redirects, ["/"]);
+});
+
+test("refresh interruptions preserve credentials without revealing private reports", async () => {
+  const app = await boot({ exp: 1, refreshFails: true });
+  assert.equal(app.redirects.length, 0);
+  assert.equal(app.elements.get("analytics-main").hidden, true);
+  assert.equal(app.store.size, 1);
 });
 
 test("a server 403 clears all rendered data and redirects even for a locally forged admin token", async () => {

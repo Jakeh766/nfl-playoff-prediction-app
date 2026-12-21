@@ -37,7 +37,7 @@ def authorize(event):
         client = claims.get("aud") if claims.get("token_use") == "id" else claims.get("client_id")
         expiration, issued = float(claims["exp"]), float(claims["iat"])
         if (claims.get("iss") != os.environ["ADMIN_COGNITO_ISSUER"] or
-                client != os.environ["ADMIN_COGNITO_CLIENT_ID"] or
+                not client or client not in (os.environ["ADMIN_COGNITO_CLIENT_ID"], os.getenv("ADMIN_TRUSTED_CLIENT_ID")) or
                 not os.environ["ADMIN_COGNITO_ISSUER"] or not os.environ["ADMIN_COGNITO_CLIENT_ID"] or
                 claims.get("token_use") not in {"access", "id"} or
                 not isinstance(claims.get("sub"), str) or not claims["sub"] or

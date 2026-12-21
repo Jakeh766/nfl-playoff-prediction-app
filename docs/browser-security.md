@@ -27,6 +27,14 @@ is a deliberate compromise between the lifetime of stolen credentials and normal
 use. Existing refresh tokens can retain their originally issued validity until
 expiry or revocation; changing the client setting is not an immediate purge.
 
+Analytics offers a separate 90-day Cognito client on explicit device opt-in.
+An already authorized admin confirms their password directly with Cognito.
+Only the two analytics routes accept this additional audience and still require
+the admin group. The public API continues to accept only the seven-day browser
+client. Temporary network failures preserve credentials for a retry. Explicit
+sign-out and account changes clear the separate analytics session. The same
+localStorage exposure applies to trusted browsers, so avoid shared devices.
+
 Sign-out clears both current and legacy local storage before network calls,
 preserves GlobalSignOut, and also attempts RevokeToken with the refresh token.
 The latter works when the access token has expired. Revocation stays enabled on

@@ -1,4 +1,5 @@
 const AUTH_SESSION_KEY = "road-to-bowl.auth.session";
+const TRUSTED_ANALYTICS_KEY = "road-to-bowl.analytics.trusted";
 const SIGN_IN_LABEL = "Sign in";
 let signInPending = false;
 let deleteAccountPending = false;
@@ -79,6 +80,13 @@ function saveAuthSession(tokenResponse, previousSession = null) {
       tokenResponse.refresh_token || previousSession?.refreshToken || "",
     expiresAt: Date.now() + Number(tokenResponse.expires_in || 3600) * 1000,
   };
+  // Never carry analytics access into a different player's login.
+  if (!previousSession && localStorage.getItem(TRUSTED_ANALYTICS_KEY)) {
+    const sub = decodeJwtPayload(session.accessToken).sub;
+    let trusted;
+    try { trusted = JSON.parse(localStorage.getItem(TRUSTED_ANALYTICS_KEY)); } catch { /* discard below */ }
+    if (!sub || sub !== decodeJwtPayload(trusted?.accessToken).sub) localStorage.removeItem(TRUSTED_ANALYTICS_KEY);
+  }
   localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
   sessionStorage.removeItem(AUTH_SESSION_KEY);
   return session;
@@ -447,6 +455,7 @@ async function getValidAccessToken() {
     });
     const authentication = tokenResponse.AuthenticationResult;
     if (!authentication) throw new Error("Cognito did not refresh the session.");
+    if (loadAuthSession()?.refreshToken !== session.refreshToken) return null;
     return saveAuthSession(
       {
         access_token: authentication.AccessToken,
@@ -456,9 +465,11 @@ async function getValidAccessToken() {
       session,
     ).accessToken;
   } catch (error) {
-    console.warn("The Cognito session could not be refreshed.");
-    clearAuthSession();
-    return null;
+    if (["NotAuthorizedException", "UserNotFoundException", "PasswordResetRequiredException"].includes(error.code)) {
+      if (loadAuthSession()?.refreshToken === session.refreshToken) clearAuthSession();
+      return null;
+    }
+    throw new Error("Could not refresh your session. Check your connection and try again.");
   }
 }
 
@@ -593,6 +604,7 @@ function closeLeaderboardNameDialog() {
 async function signOut() {
   const session = loadAuthSession();
   closeAccountModal();
+  localStorage.removeItem(TRUSTED_ANALYTICS_KEY);
   clearAuthSession();
   renderAuthentication(false);
   showAuthPanel("signIn");
@@ -663,6 +675,7 @@ async function submitDeleteAccount(event) {
     await requestCognito("DeleteUser", { AccessToken: accessToken });
     window.siteAnalytics?.track("account_deleted");
 
+    localStorage.removeItem(TRUSTED_ANALYTICS_KEY);
     clearAuthSession();
     state.savedPrediction = null;
     state.savedAt = null;

@@ -667,6 +667,7 @@ resource "aws_lambda_function" "backend" {
       RESULTS_TABLE      = aws_dynamodb_table.season_results.name
       }, {
       ADMIN_COGNITO_ISSUER               = "https://cognito-idp.${var.aws_region}.amazonaws.com/${aws_cognito_user_pool.users.id}"
+      ADMIN_TRUSTED_CLIENT_ID            = aws_cognito_user_pool_client.analytics.id
       ADMIN_COGNITO_CLIENT_ID            = aws_cognito_user_pool_client.browser.id
       ADMIN_ANALYTICS_CACHE_TABLE        = aws_dynamodb_table.admin_analytics_cache[0].name
       ACTIVE_ENGAGEMENT_ENABLED          = tostring(var.active_engagement_enabled)
@@ -1005,6 +1006,7 @@ locals {
   auth_config_javascript = "window.AUTH_CONFIG = ${jsonencode({
     environment             = var.environment
     clientId                = aws_cognito_user_pool_client.browser.id
+    analyticsClientId       = aws_cognito_user_pool_client.analytics.id
     region                  = var.aws_region
     activeEngagementEnabled = var.active_engagement_enabled
   })};\n"

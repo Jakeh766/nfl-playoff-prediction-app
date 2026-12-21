@@ -77,6 +77,37 @@ resource "aws_iam_role_policy" "admin_analytics" {
   })
 }
 
+# The player API keeps its original, single-audience JWT authorizer.
+resource "aws_cognito_user_pool_client" "analytics" {
+  name                          = "${local.resource_prefix}-analytics"
+  user_pool_id                  = aws_cognito_user_pool.users.id
+  generate_secret               = false
+  explicit_auth_flows           = ["ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_USER_PASSWORD_AUTH"]
+  enable_token_revocation       = true
+  prevent_user_existence_errors = "ENABLED"
+  access_token_validity         = 1
+  id_token_validity             = 1
+  refresh_token_validity        = 90
+
+  token_validity_units {
+    access_token  = "hours"
+    id_token      = "hours"
+    refresh_token = "days"
+  }
+}
+
+resource "aws_apigatewayv2_authorizer" "analytics" {
+  api_id           = aws_apigatewayv2_api.api.id
+  authorizer_type  = "JWT"
+  identity_sources = ["$request.header.Authorization"]
+  name             = "${local.resource_prefix}-analytics"
+
+  jwt_configuration {
+    audience = [aws_cognito_user_pool_client.browser.id, aws_cognito_user_pool_client.analytics.id]
+    issuer   = "https://cognito-idp.${var.aws_region}.amazonaws.com/${aws_cognito_user_pool.users.id}"
+  }
+}
+
 resource "aws_apigatewayv2_route" "admin_analytics" {
   for_each = toset([
     "GET /api/admin/analytics",
@@ -86,7 +117,7 @@ resource "aws_apigatewayv2_route" "admin_analytics" {
   route_key          = each.value
   target             = "integrations/${aws_apigatewayv2_integration.lambda.id}"
   authorization_type = "JWT"
-  authorizer_id      = aws_apigatewayv2_authorizer.cognito.id
+  authorizer_id      = aws_apigatewayv2_authorizer.analytics.id
 }
 
 output "admin_analytics_config_parameter" {

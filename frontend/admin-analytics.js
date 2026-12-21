@@ -69,34 +69,111 @@
     // This is a navigation hint only; the API performs the security check.
     return Array.isArray(payload["cognito:groups"]) && payload["cognito:groups"].includes("admin");
   }
-  async function accessToken() {
+  const trustKey = "road-to-bowl.analytics.trusted";
+  const trust = document.getElementById("analytics-trust");
+  const trustForm = document.getElementById("analytics-trust-form");
+  const trustStatus = document.getElementById("analytics-trust-status");
+  const password = document.getElementById("analytics-password");
+  function saved(key) {
     try {
-      const config = window.AUTH_CONFIG || {};
-      let session = JSON.parse(localStorage.getItem(sessionKey) || sessionStorage.getItem(sessionKey) || "null");
-      if (!session?.accessToken || !config.clientId || !config.region) return null;
-      if (session.expiresAt > Date.now() + 60_000 && claims(session.accessToken).exp * 1000 > Date.now() + 60_000) return session.accessToken;
-      if (!session.refreshToken) return null;
-      const response = await fetch(`https://cognito-idp.${config.region}.amazonaws.com`, {
-        method: "POST", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10_000),
-        headers: { "Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": "AWSCognitoIdentityProviderService.InitiateAuth" },
-        body: JSON.stringify({ AuthFlow: "REFRESH_TOKEN_AUTH", ClientId: config.clientId,
-          AuthParameters: { REFRESH_TOKEN: session.refreshToken } }),
-      });
-      if (!response.ok) return null;
-      const result = (await response.json()).AuthenticationResult;
-      if (!result?.AccessToken) return null;
-      session = { accessToken: result.AccessToken, idToken: result.IdToken || session.idToken,
-        refreshToken: result.RefreshToken || session.refreshToken,
-        expiresAt: Date.now() + Number(result.ExpiresIn || 3600) * 1000 };
-      localStorage.setItem(sessionKey, JSON.stringify(session));
-      sessionStorage.removeItem(sessionKey);
-      return session.accessToken;
-    } catch (_error) { return null; }
+      return JSON.parse(localStorage.getItem(key) || sessionStorage.getItem(key) || "null");
+    } catch { return null; }
   }
+  async function cognito(operation, body) {
+    const response = await fetch(`https://cognito-idp.${window.AUTH_CONFIG.region}.amazonaws.com`, {
+      method: "POST", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+      signal: AbortSignal.timeout(10_000), keepalive: operation === "RevokeToken",
+      headers: { "Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": `AWSCognitoIdentityProviderService.${operation}` },
+      body: JSON.stringify(body),
+    });
+    if (operation === "RevokeToken") return;
+    const payload = await response.json();
+    if (response.ok && payload.AuthenticationResult?.AccessToken) return payload.AuthenticationResult;
+    if (["NotAuthorizedException", "UserNotFoundException", "PasswordResetRequiredException"].includes(payload.__type?.split("#").at(-1))) return null;
+    throw new Error("Could not verify your session. Check your connection and reload.");
+  }
+  function persist(key, result, prior = {}) {
+    const session = { accessToken: result.AccessToken, refreshToken: result.RefreshToken || prior.refreshToken,
+      expiresAt: Date.now() + Number(result.ExpiresIn || 3600) * 1000 };
+    if (key === sessionKey) session.idToken = result.IdToken || prior.idToken;
+    localStorage.setItem(key, JSON.stringify(session));
+    sessionStorage.removeItem(key);
+    return session.accessToken;
+  }
+  async function accessToken() {
+    const config = window.AUTH_CONFIG || {};
+    if (!config.clientId || !config.region) return null;
+    for (const key of config.analyticsClientId ? [trustKey, sessionKey] : [sessionKey]) {
+      const session = saved(key);
+      if (!session?.accessToken) continue;
+      if (session.expiresAt > Date.now() + 60_000 && claims(session.accessToken).exp * 1000 > Date.now() + 60_000) return session.accessToken;
+      if (!session.refreshToken) continue;
+      const result = await cognito("InitiateAuth", { AuthFlow: "REFRESH_TOKEN_AUTH",
+        ClientId: key === trustKey ? config.analyticsClientId : config.clientId,
+        AuthParameters: { REFRESH_TOKEN: session.refreshToken } });
+      if (denied || saved(key)?.refreshToken !== session.refreshToken) return null;
+      if (result) return persist(key, result, session);
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    }
+    return null;
+  }
+  function forgetDevice() {
+    const session = saved(trustKey);
+    localStorage.removeItem(trustKey);
+    if (session?.refreshToken) cognito("RevokeToken", {
+      ClientId: window.AUTH_CONFIG.analyticsClientId, Token: session.refreshToken,
+    }).catch(() => {});
+  }
+  function showTrust() {
+    if (!trust || !window.AUTH_CONFIG.analyticsClientId) return;
+    const trusted = Boolean(saved(trustKey));
+    trust.hidden = false;
+    trustForm.hidden = trusted;
+    document.getElementById("analytics-forget").hidden = !trusted;
+    document.getElementById("analytics-trust-label").textContent = trusted ? "Trusted device" : "Trust this device";
+    trustStatus.textContent = trusted ? "Analytics can stay signed in on this browser for up to 90 days." : "";
+  }
+  trustForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const session = saved(sessionKey);
+    const user = claims(session?.accessToken);
+    const username = claims(session?.idToken).email || user.username;
+    const button = document.getElementById("analytics-trust-submit");
+    button.disabled = true;
+    trustStatus.textContent = "Verifying…";
+    try {
+      if (!username || !user.sub || !isAdmin(session.accessToken)) throw new Error();
+      const pending = cognito("InitiateAuth", { AuthFlow: "USER_PASSWORD_AUTH", ClientId: window.AUTH_CONFIG.analyticsClientId,
+        AuthParameters: { USERNAME: username, PASSWORD: password.value } });
+      password.value = "";
+      const result = await pending;
+      if (!result?.RefreshToken || !isAdmin(result.AccessToken) || claims(result.AccessToken).sub !== user.sub) throw new Error();
+      // Verify the new credential with the protected API before remembering it.
+      await api("/api/admin/analytics", result.AccessToken);
+      if (denied || claims(saved(sessionKey)?.accessToken).sub !== user.sub) return;
+      persist(trustKey, result);
+      showTrust();
+    } catch {
+      trustStatus.textContent = "Could not trust this device. Check your password and connection, then try again.";
+    } finally {
+      password.value = "";
+      button.disabled = false;
+    }
+  });
+  document.getElementById("analytics-forget")?.addEventListener("click", () => {
+    forgetDevice();
+    showTrust();
+    loadReports();
+  });
   async function api(path, token) {
     const response = await fetch(path, { headers: { Authorization: `Bearer ${token}` },
       cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(18_000) });
-    if ([401, 403].includes(response.status)) { redirect(); throw new Error("Access denied"); }
+    if ([401, 403].includes(response.status)) {
+      if (saved(trustKey)?.accessToken === token) forgetDevice();
+      redirect();
+      throw new Error("Access denied");
+    }
     if (response.status === 400) throw new Error((await response.json()).message || "Choose a valid date range.");
     if (!response.ok) throw new Error("This report could not be loaded. Try again later.");
     return response.json();
@@ -561,6 +638,7 @@
       document.getElementById("analytics-coverage").textContent = session.environment === "prod"
         ? "Traffic and active engagement time measure public production pages; activity and seasons measure production. Google Search covers predictplayoffs.com. Per-session active time is an estimate because measurement coverage differs. Seasons covers all retained seasons and current group scoring modes, independent of the date range."
         : "Traffic, activity and seasons measure dev; Google Search measures the connected property. Seasons covers all retained seasons and current group scoring modes, independent of the date range.";
+      showTrust();
       main.hidden = false;
       access.hidden = true;
       clearReports();
@@ -607,12 +685,20 @@
     }
   });
   window.addEventListener("storage", async event => {
-    if (event.key === sessionKey || event.key === null) {
-      const token = await accessToken();
-      if (!token || !isAdmin(token)) redirect();
+    if (event.key === sessionKey || event.key === trustKey || event.key === null) {
+      if (denied) return;
+      try {
+        const token = await accessToken();
+        if (!token || !isAdmin(token)) redirect();
+        else showTrust();
+      } catch {
+        clearReports();
+        status.textContent = "Could not verify access. Reload to retry.";
+      }
     }
   });
   document.getElementById("admin-sign-out").addEventListener("click", () => {
+    forgetDevice();
     localStorage.removeItem(sessionKey);
     sessionStorage.removeItem(sessionKey);
     redirect();

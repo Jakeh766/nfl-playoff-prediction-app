@@ -111,6 +111,13 @@ class AdminTests(unittest.TestCase):
             self.assertEqual(admin.handler(event("custom"), None)["statusCode"], 404)
             report.assert_not_called()
 
+    def test_trusted_analytics_client_still_requires_admin_and_correct_pool(self):
+        with patch.dict(os.environ, ADMIN_TRUSTED_CLIENT_ID="trusted"):
+            self.assertEqual(admin.authorize(event(client_id="trusted")), 200)
+            self.assertEqual(admin.authorize(event(client_id="trusted", groups=["member"])), 403)
+            self.assertEqual(admin.authorize(event(client_id="trusted", iss="other")), 401)
+            self.assertEqual(admin.authorize(event(client_id=None)), 401)
+
     def test_production_authorization_is_pool_specific_before_any_report_access(self):
         application = importlib.import_module("app")
         prod = {**ENV, "ENVIRONMENT": "prod", "ADMIN_COGNITO_ISSUER": "https://cognito-idp.us-east-1.amazonaws.com/prod-pool",
@@ -461,7 +468,7 @@ class DeploymentTests(unittest.TestCase):
         config = (ROOT / "terraform/modules/app/admin-analytics.tf").read_text()
         self.assertIn('"GET /api/admin/analytics/{provider}"', config)
         self.assertIn('authorization_type = "JWT"', config)
-        self.assertIn('authorizer_id      = aws_apigatewayv2_authorizer.cognito.id', config)
+        self.assertIn('authorizer_id      = aws_apigatewayv2_authorizer.analytics.id', config)
         self.assertNotIn('var.environment == "dev"', config)
         self.assertIn('count        = 1', config)
         self.assertIn('name         = "admin"', config)

@@ -81,7 +81,7 @@ run "dev_admin_resources" {
   assert {
     condition = alltrue([
       for route in aws_apigatewayv2_route.admin_analytics :
-      route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.cognito.id
+      route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.analytics.id
     ]) && length(aws_apigatewayv2_route.admin_analytics) == 2
     error_message = "Every dev admin analytics route must also require JWT authentication."
   }
@@ -93,9 +93,13 @@ run "dev_admin_resources" {
       jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")).activeEngagementEnabled &&
       contains(keys(aws_s3_object.frontend), "engagement.js") &&
       aws_lambda_function.backend.environment[0].variables.ADMIN_ANALYTICS_CACHE_TABLE == aws_dynamodb_table.admin_analytics_cache[0].name &&
+      aws_cognito_user_pool_client.browser.refresh_token_validity == 7 &&
+      aws_cognito_user_pool_client.analytics.refresh_token_validity == 90 &&
+      length(aws_apigatewayv2_authorizer.cognito.jwt_configuration[0].audience) == 1 &&
+      aws_lambda_function.backend.environment[0].variables.ADMIN_TRUSTED_CLIENT_ID == aws_cognito_user_pool_client.analytics.id &&
       aws_lambda_function.backend.environment[0].variables.ADMIN_COGNITO_CLIENT_ID == aws_cognito_user_pool_client.browser.id &&
       contains(keys(aws_s3_object.frontend_pages), "admin/analytics") &&
-      toset(keys(jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")))) == toset(["environment", "clientId", "region", "activeEngagementEnabled"])
+      toset(keys(jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")))) == toset(["environment", "clientId", "analyticsClientId", "region", "activeEngagementEnabled"])
     )
     error_message = "Dev data and client must remain separate; only public auth fields may reach the browser."
   }
@@ -131,9 +135,9 @@ run "prod_admin_resources" {
   assert {
     condition = alltrue([
       for route in aws_apigatewayv2_route.admin_analytics :
-      route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.cognito.id
+      route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.analytics.id
     ]) && length(aws_apigatewayv2_route.admin_analytics) == 2
-    error_message = "Every production admin analytics route must require the existing Cognito JWT authorizer."
+    error_message = "Every production admin analytics route must require the analytics JWT authorizer."
   }
   assert {
     condition = (
@@ -142,7 +146,7 @@ run "prod_admin_resources" {
       contains(keys(aws_s3_object.frontend), "admin-analytics.css") &&
       strcontains(local.content_security_policy, "https://predictplayoffs.goatcounter.com") &&
       strcontains(local.content_security_policy, "https://gc.zgo.at") &&
-      toset(keys(jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")))) == toset(["environment", "clientId", "region", "activeEngagementEnabled"])
+      toset(keys(jsondecode(replace(trimspace(aws_s3_object.auth_config.content), "/^window.AUTH_CONFIG = |;$/", "")))) == toset(["environment", "clientId", "analyticsClientId", "region", "activeEngagementEnabled"])
     )
     error_message = "Production must permit the guarded GoatCounter collector without exposing provider config."
   }
@@ -155,6 +159,10 @@ run "prod_admin_resources" {
       aws_lambda_function.backend.environment[0].variables.PREDICTIONS_TABLE == "nfl-playoff-predictor-predictions" &&
       aws_lambda_function.backend.environment[0].variables.GROUPS_TABLE == "nfl-playoff-predictor-groups" &&
       aws_lambda_function.backend.environment[0].variables.ADMIN_COGNITO_ISSUER == "https://cognito-idp.us-east-1.amazonaws.com/${aws_cognito_user_pool.users.id}" &&
+      aws_cognito_user_pool_client.browser.refresh_token_validity == 7 &&
+      aws_cognito_user_pool_client.analytics.refresh_token_validity == 90 &&
+      length(aws_apigatewayv2_authorizer.cognito.jwt_configuration[0].audience) == 1 &&
+      aws_lambda_function.backend.environment[0].variables.ADMIN_TRUSTED_CLIENT_ID == aws_cognito_user_pool_client.analytics.id &&
       aws_lambda_function.backend.environment[0].variables.ADMIN_COGNITO_CLIENT_ID == aws_cognito_user_pool_client.browser.id
     )
     error_message = "Runtime reports and IAM must point only to production data, cache, pool, and client."

@@ -210,7 +210,7 @@ async function initializeAuthentication() {
         await refreshGroups();
       }
     } catch (error) {
-      clearAuthSession();
+      // Expired credentials are cleared by the auth/API layer. Keep them on service outages.
       renderAuthentication(false);
       showAuthPanel("signIn", error.message);
     }
