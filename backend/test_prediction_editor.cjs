@@ -18,7 +18,7 @@ function control() {
     focus() {}, scrollIntoView() {} };
 }
 
-function boot() {
+function boot({ useBracketRules = false } = {}) {
   const record = { seeds: { AFC: ["One", "Two"], NFC: ["Three", "Four"] },
     divisionWinners: { AFC: { North: "One" }, NFC: { South: "Three" } },
     picks: { AFC: { conf: "One" }, NFC: { conf: "Three" }, superBowl: "One" },
@@ -49,16 +49,111 @@ function boot() {
   vm.runInContext(source, sandbox);
   vm.runInContext(locks, sandbox);
   sandbox.renderSeedSelectors = () => {};
-  sandbox.renderBracket = () => {};
+  if (useBracketRules) {
+    vm.runInContext(fs.readFileSync(`${__dirname}/../frontend/bracket.js`, "utf8"), sandbox);
+    sandbox.renderConferenceSeeds = () => {};
+    sandbox.renderConferenceBracket = () => {};
+  } else {
+    sandbox.renderBracket = () => {};
+    sandbox.validateSeeding = () => "";
+    sandbox.allGamesPicked = () => true;
+    sandbox.getConferenceWinner = conference => state.picks[conference].conf;
+  }
   sandbox.renderSuperBowl = () => {};
-  sandbox.validateSeeding = () => "";
-  sandbox.allGamesPicked = () => true;
-  sandbox.getConferenceWinner = conference => state.picks[conference].conf;
   sandbox.emptySeeds = () => ({ AFC: [], NFC: [] });
   sandbox.createEmptyPicks = () => ({ AFC: {}, NFC: {}, superBowl: "" });
   sandbox.createEmptyDivisionWinners = () => ({ AFC: {}, NFC: {} });
   return { sandbox, state, elements, time, share, record, calls, toasts };
 }
+
+function seededEditor(nba = false) {
+  const app = boot({ useBracketRules: true });
+  const { state, sandbox } = app;
+  sandbox.IS_NBA = nba;
+  sandbox.SEED_COUNT = nba ? 8 : 7;
+  sandbox.CONFERENCES = nba ? ["West", "East"] : ["AFC", "NFC"];
+  for (const conference of sandbox.CONFERENCES) {
+    const teams = Array.from({ length: sandbox.SEED_COUNT }, (_, i) => conference + (i + 1));
+    state.seeds[conference] = teams;
+    state.divisionWinners[conference] = nba ? {} : { North: teams[0], South: teams[1], East: teams[2], West: teams[3] };
+    state.picks[conference] = {};
+    for (const round of ["wildCard", "divisional", "championship"]) {
+      for (const game of sandbox.getConferenceGames(conference)[round]) {
+        state.picks[conference][game.id] = game.teams[0].name;
+      }
+    }
+  }
+  sandbox.TEAMS = structuredClone(state.seeds);
+  sandbox.DIVISION_TEAMS = { AFC: { North: ["AFC1", "AFC5", "AFC9"] } };
+  state.picks.superBowl = state.seeds[sandbox.CONFERENCES[0]][0];
+  state.savedPrediction = structuredClone({ seeds: state.seeds, picks: state.picks,
+    bracketBuilt: true, divisionWinners: state.divisionWinners });
+  assert.equal(sandbox.allGamesPicked(), true);
+  return app;
+}
+
+test("NFL wild cards swap without losing valid winners, and swapping back restores sharing", () => {
+  const { state, sandbox, share } = seededEditor();
+  sandbox.handleSeedChange("AFC", 4, "AFC7");
+  assert.deepEqual(state.seeds.AFC.slice(4), ["AFC7", "AFC6", "AFC5"]);
+  assert.equal(sandbox.validateSeeding(), "");
+  assert.deepEqual(state.picks, state.savedPrediction.picks);
+  assert.equal(share.disabled, true);
+  sandbox.handleSeedChange("AFC", 4, "AFC5");
+  assert.equal(share.disabled, false);
+});
+
+test("changing the NFL bye clears invalid winners and keeps unrelated picks", () => {
+  const { state, sandbox, toasts } = seededEditor();
+  sandbox.handleSeedChange("AFC", 0, "AFC2");
+  assert.equal(state.bracketBuilt, true);
+  assert.equal(sandbox.allGamesPicked(), false);
+  assert.equal(state.picks.AFC["wc-2-7"], undefined);
+  assert.equal(state.picks.AFC["wc-3-6"], "AFC3");
+  assert.equal(state.picks.AFC.conf, undefined);
+  assert.equal(state.picks.superBowl, "");
+  assert.deepEqual(state.picks.NFC, state.savedPrediction.picks.NFC);
+  assert.match(toasts[0], /Pick 5 winners again/);
+});
+
+test("only the NFL division menu can promote a wild card, preserving its former winner's place", () => {
+  const { state, sandbox } = seededEditor();
+  sandbox.handleSeedChange("AFC", 0, "AFC5");
+  sandbox.handleSeedChange("AFC", 4, "AFC1");
+  sandbox.handleSeedChange("AFC", 0, "NFC1");
+  assert.deepEqual(state.seeds, state.savedPrediction.seeds);
+  sandbox.handleDivisionWinnerChange("AFC", "North", "AFC5");
+  assert.equal(state.seeds.AFC[0], "AFC5");
+  assert.equal(state.seeds.AFC[4], "AFC1");
+  assert.equal(sandbox.validateSeeding(), "");
+  sandbox.handleDivisionWinnerChange("AFC", "North", "AFC9");
+  assert.equal(state.seeds.AFC[0], "AFC9");
+  assert.equal(sandbox.validateSeeding(), "");
+});
+
+test("NBA swaps respect the fixed bracket and moving to an empty seed leaves no duplicate", () => {
+  const { state, sandbox } = seededEditor(true);
+  sandbox.handleSeedChange("West", 0, "West2");
+  assert.equal(sandbox.validateSeeding(), "");
+  assert.equal(state.picks.West["r1-1-8"], undefined);
+  assert.equal(state.picks.West["r1-4-5"], "West4");
+  assert.equal(state.picks.superBowl, "");
+  assert.deepEqual(state.picks.East, state.savedPrediction.picks.East);
+  state.bracketBuilt = false;
+  state.seeds.West[7] = "";
+  sandbox.handleSeedChange("West", 7, "West2");
+  assert.equal(state.seeds.West[0], "");
+  assert.equal(state.seeds.West[7], "West2");
+  assert.equal(state.bracketBuilt, false);
+});
+
+test("a locked bracket rejects seed swaps and division changes", () => {
+  const { state, sandbox } = seededEditor();
+  state.predictionsLocked = true;
+  sandbox.handleSeedChange("AFC", 0, "AFC2");
+  sandbox.handleDivisionWinnerChange("AFC", "North", "AFC5");
+  assert.equal(sandbox.predictionHasUnsavedChanges(), false);
+});
 
 test("first-save state and saved timestamps use persisted metadata and locale date/time", () => {
   const { sandbox, state, elements, time, share, record } = boot();

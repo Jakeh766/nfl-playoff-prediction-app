@@ -160,6 +160,31 @@ const server = http.createServer((request, response) => {
       await firstSeed.press("Escape");
       assert.equal(await page.evaluate(() => allGamesPicked()), true);
       assert.equal(await page.evaluate(() => validateSeeding()), "");
+      const original = await page.evaluate(() => ({
+        seeds: state.seeds[CONFERENCES[0]], otherPicks: state.picks[CONFERENCES[1]],
+      }));
+      await page.setViewportSize({ width: 390, height: 844 });
+      await firstSeed.click();
+      const swap = page.getByRole("option", { name: /Swap with #2,/ });
+      await swap.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(output, `swap-${sport}-mobile.png`) });
+      await swap.click();
+      assert.deepEqual(await page.evaluate(() => state.seeds[CONFERENCES[0]]),
+        [original.seeds[1], original.seeds[0], ...original.seeds.slice(2)]);
+      assert.deepEqual(await page.evaluate(() => state.picks[CONFERENCES[1]]), original.otherPicks);
+      assert.equal(await page.evaluate(() => validateSeeding()), "");
+      assert.ok(await firstSeed.evaluate(node => document.activeElement === node));
+      await firstSeed.press("Enter");
+      await firstSeed.press("Home");
+      const options = await page.getByRole("option").all();
+      for (const option of options) {
+        if (await option.getAttribute("data-team") === original.seeds[0]) break;
+        await firstSeed.press("ArrowDown");
+      }
+      await firstSeed.press("Enter");
+      assert.deepEqual(await page.evaluate(() => state.seeds[CONFERENCES[0]]), original.seeds);
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.locator("#randomize-bracket").click();
       assert.equal(await page.locator("#saved-section, .saved-card").count(), 0);
       assert.equal(await page.locator("#save-state").textContent(), "Not saved yet");
       assert.equal(await page.locator("#share-bracket").isDisabled(), true);

@@ -2009,6 +2009,18 @@ body[data-sport="nba"] .conference-logo-fallback {
   font-weight: 700;
 }
 
+.predictions-locked .seed-swap-help {
+  display: none;
+}
+
+.seed-option-action {
+  display: block;
+  margin-top: 3px;
+  font: 700 12px/1.25 var(--body);
+  color: var(--link);
+  text-transform: none;
+}
+
 .seed-option:hover,
 .seed-option.is-active {
   background: var(--nba-seed-hover-end);
