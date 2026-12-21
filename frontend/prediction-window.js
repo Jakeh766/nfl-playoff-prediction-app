@@ -14,6 +14,10 @@ function predictionLockDateLabel(lockAt) {
 
 function setPredictionEditingLocked(locked, message = "") {
   state.predictionsLocked = locked;
+  if (PAGE === "picks" && locked) {
+    editorHistory.length = 0;
+    if (state.predictionWindow?.locked) removeDraft();
+  }
   if (PAGE === "picks" && locked && state.savedPrediction && predictionHasUnsavedChanges()) {
     // At the deadline, the persisted bracket becomes the read-only view.
     loadPredictionIntoEditor(false);

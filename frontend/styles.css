@@ -1504,8 +1504,57 @@ body.predictions-locked .predictor .final-actions button:disabled {
   margin-bottom: 0;
 }
 
+body[data-page="picks"] > main {
+  overflow: clip;
+}
+
 .predictor {
   border-top: 1px solid var(--section-line);
+}
+
+.editor-recovery,
+.editor-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.editor-recovery {
+  flex-wrap: wrap;
+  margin: -12px 0 32px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.editor-recovery span {
+  flex: 1 1 260px;
+}
+
+.editor-tools {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+  justify-content: space-between;
+  margin: -22px 0 14px;
+  padding: 8px 0;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.editor-tools .button,
+.editor-recovery .button {
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.predictor :is(.bracket-section, .seed-row, .division-combobox, .team-pick) {
+  scroll-margin-top: 74px;
 }
 
 .section-heading {

@@ -1,15 +1,19 @@
 async function refreshSavedPrediction() {
+  const session = editorSession;
   state.predictionLoading = true;
   state.predictionLoadFailed = false;
   updateSaveState();
   try {
-    state.savedPrediction = await apiRequest("/api/prediction");
+    const prediction = await apiRequest("/api/prediction");
+    if (session !== editorSession) return;
+    state.savedPrediction = prediction;
   } catch (error) {
+    if (session !== editorSession) return;
     if (error.status === 404) state.savedPrediction = null;
     else state.predictionLoadFailed = true;
   }
   state.predictionLoading = false;
-  if (state.predictionsLocked && state.savedPrediction && !state.predictionLoadFailed) {
+  if (state.predictionWindow?.locked && state.savedPrediction && !state.predictionLoadFailed) {
     loadPredictionIntoEditor(false);
   }
   elements.predictionLoadError.classList.toggle("hidden", !state.predictionLoadFailed);
@@ -223,6 +227,7 @@ function handleSeedChange(conference, index, team) {
     if (!divisionWinnersComplete(conference) || winner !== (index < 4)) return;
   }
   const previousIndex = seeds.indexOf(team);
+  rememberEditor();
   if (previousIndex >= 0) seeds[previousIndex] = seeds[index];
   seeds[index] = team;
   refreshAfterSeeding(conference);
@@ -236,6 +241,7 @@ function handleDivisionWinnerChange(conference, division, team) {
   const seeds = state.seeds[conference];
   const winnerIndex = previous ? seeds.indexOf(previous) : -1;
   const wildCardIndex = seeds.indexOf(team);
+  rememberEditor();
   winners[division] = team;
   if (winnerIndex >= 0) seeds[winnerIndex] = team;
   if (wildCardIndex >= 4) seeds[wildCardIndex] = previous;
@@ -252,7 +258,7 @@ function refreshAfterSeeding(conference) {
     if (cleared) showToast(`Matchups changed. Pick ${cleared} ${cleared === 1 ? "winner" : "winners"} again.`);
   }
   elements.seedingMessage.textContent = "";
-  updateSaveState();
+  finishEditorEdit();
   renderConferenceSeeds(
     conference,
     conference === CONFERENCES[0] ? elements.afcSeeds : elements.nfcSeeds,
@@ -302,14 +308,16 @@ function buildBracket() {
   elements.seedingMessage.textContent = error;
   if (error) return;
 
-  if (!state.bracketBuilt) {
+  const firstBuild = !state.bracketBuilt;
+  if (firstBuild) {
+    rememberEditor();
     state.picks = createEmptyPicks();
     window.siteAnalytics?.track("bracket_created", { bracketType: SPORT });
   }
   state.bracketBuilt = true;
   renderBracket();
   elements.bracketSection.classList.remove("hidden");
-  updateSaveState();
+  if (firstBuild) finishEditorEdit();
   requestAnimationFrame(() => {
     elements.bracketSection.scrollIntoView({ behavior: "smooth", block: "start" });
   });
@@ -318,6 +326,7 @@ function buildBracket() {
 function randomizeBracket() {
   if (!TEST_MODE || state.predictionsLocked) return;
 
+  rememberEditor();
   state.divisionWinners = createEmptyDivisionWinners();
   state.seeds = emptySeeds();
   state.picks = createEmptyPicks();
@@ -369,7 +378,7 @@ function randomizeBracket() {
   renderSeedSelectors();
   renderBracket();
   elements.bracketSection.classList.remove("hidden");
-  updateSaveState();
+  finishEditorEdit();
   showToast("Random seeds and game picks are ready.");
 
   requestAnimationFrame(() => {
@@ -519,6 +528,7 @@ function handleGamePick(conference, gameId, teamName, isSuperBowl) {
   const pickingFinalist = !isSuperBowl && gameId === "conf";
   const hadBothFinalists = pickingFinalist && CONFERENCES.every(side => getConferenceWinner(side));
 
+  rememberEditor();
   if (isSuperBowl) {
     state.picks.superBowl = teamName;
     renderSuperBowl();
@@ -526,7 +536,7 @@ function handleGamePick(conference, gameId, teamName, isSuperBowl) {
     state.picks[conference][gameId] = teamName;
     renderBracket(conference);
   }
-  updateSaveState();
+  finishEditorEdit();
 
   if (!wasComplete && allGamesPicked()) {
     window.siteAnalytics?.track("bracket_completed", { bracketType: SPORT });
@@ -604,12 +614,8 @@ async function savePrediction() {
     return;
   }
 
-  const prediction = {
-    divisionWinners: clone(state.divisionWinners),
-    seeds: clone(state.seeds),
-    picks: clone(state.picks),
-    bracketBuilt: true,
-  };
+  const prediction = editablePrediction();
+  const session = editorSession;
 
   state.predictionSaving = true;
   updateSaveState();
@@ -618,8 +624,10 @@ async function savePrediction() {
       method: "PUT",
       body: JSON.stringify(prediction),
     });
+    if (session !== editorSession) return;
     state.savedAt = saved.savedAt;
     state.savedPrediction = saved;
+    persistEditorDraft();
     if (state.predictionsLocked) loadPredictionIntoEditor(false);
     window.siteAnalytics?.track("prediction_saved", { bracketType: SPORT });
     updateSaveState();
@@ -665,6 +673,7 @@ function updateSaveState() {
   if (!elements.saveState) return;
   const saved = state.savedPrediction;
   const dirty = predictionHasUnsavedChanges();
+  updateEditorTools(dirty);
   const clean = Boolean(saved && !dirty);
   state.savedAt = saved?.savedAt ?? null;
   elements.saveState.classList.toggle("saved", clean);
@@ -696,6 +705,7 @@ function updateSaveState() {
 }
 
 function initializePredictionActions() {
+  initializeEditorTools();
   const share = createPredictionShareButton(() => state.leaderboardName, "picks", "classic", "Share bracket", {
     canShare: canShareEditorPrediction, onSettled: updateSaveState,
   });
@@ -722,9 +732,9 @@ function resetPredictionDeletion() {
   elements.deletePrediction.focus();
 }
 
-function loadPredictionIntoEditor(scrollToPredictor = true) {
+function loadPredictionIntoEditor(scrollToPredictor = true, stored = state.savedPrediction) {
   closeAccountModal();
-  const stored = state.savedPrediction;
+  elements.seedingMessage.textContent = "";
   state.seeds = stored?.seeds
     ? clone(stored.seeds)
     : emptySeeds();
@@ -766,6 +776,7 @@ function loadPredictionIntoEditor(scrollToPredictor = true) {
 
 async function deletePrediction() {
   if (!state.savedPrediction || state.predictionDeleting || state.predictionSaving) return;
+  const session = editorSession;
   state.predictionDeleting = true;
   elements.confirmDeletePrediction.disabled = true;
   elements.cancelDeletePrediction.disabled = true;
@@ -773,6 +784,9 @@ async function deletePrediction() {
   updateSaveState();
   try {
     await apiRequest("/api/prediction", { method: "DELETE" });
+    if (session !== editorSession) return;
+    editorHistory.length = 0;
+    removeDraft();
     state.savedPrediction = null;
     loadPredictionIntoEditor(false);
     showToast("Deleted your saved prediction.");
@@ -928,7 +942,8 @@ function createTeamCombobox({
     listbox.hidden = false;
     anchor.classList.add("is-open");
     anchor.closest(".conference-card")?.classList.add("has-open-seed");
-    const { top: above, bottom } = anchor.getBoundingClientRect();
+    const { top, bottom } = anchor.getBoundingClientRect();
+    const above = top - elements.editorTools.offsetHeight;
     const below = window.innerHeight - bottom;
     if (below < 300 && above > below) anchor.classList.add("opens-up");
     const space = anchor.classList.contains("opens-up") ? above : below;

@@ -33,7 +33,7 @@ const server = http.createServer((request, response) => {
   async function boot(signedIn, hasNativeShare = true, device = {}, viewer = "JakeH") {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true, ...device });
     await context.addInitScript(({ signedIn, hasNativeShare }) => {
-      if (signedIn) localStorage.setItem("road-to-bowl.auth.session", JSON.stringify({ accessToken: "fixture", idToken: "", expiresAt: Date.now() + 3600000 }));
+      if (signedIn) localStorage.setItem("road-to-bowl.auth.session", JSON.stringify({ accessToken: `fixture.${btoa(JSON.stringify({ sub: "test-user" }))}.fixture`, idToken: "", expiresAt: Date.now() + 3600000 }));
       window.shareCalls = 0;
       Object.defineProperty(navigator, "userActivation", { value: { get isActive() { return Boolean(window.nativeActivation); } } });
       Object.defineProperty(navigator, "canShare", { writable: true, configurable: true, value: ({ files }) => !window.disableImageSharing && Boolean(files?.length) });
@@ -150,6 +150,22 @@ const server = http.createServer((request, response) => {
     await page.waitForFunction(() => document.querySelector("#group-invite-link").value.includes("invite="));
     assert.match(await page.locator("#group-invite-link").inputValue(), /invite=/);
     await page.locator("#close-group-invite").click();
+    const guest = await boot(false);
+    await guest.page.goto(`${origin}/picks.html`, { waitUntil: "networkidle" });
+    await guest.page.locator(".division-combobox").first().click();
+    await guest.page.getByRole("option").first().click();
+    const division = await guest.page.evaluate(() => state.divisionWinners.AFC.North);
+    assert.ok(division);
+    assert.equal(await guest.page.locator("#draft-status").textContent(), "Draft saved in this tab");
+    await guest.page.reload({ waitUntil: "networkidle" });
+    assert.equal(await guest.page.evaluate(() => state.divisionWinners.AFC.North), "");
+    await guest.page.locator("#resume-draft").click();
+    assert.equal(await guest.page.evaluate(() => state.divisionWinners.AFC.North), division);
+    await guest.page.reload({ waitUntil: "networkidle" });
+    await guest.page.locator("#discard-draft").click();
+    await guest.page.reload({ waitUntil: "networkidle" });
+    assert.equal(await guest.page.locator("#resume-draft").isVisible(), false);
+    await guest.context.close();
     for (const sport of ["nfl", "nba"]) {
       await page.goto(`${origin}/picks.html${sport === "nba" ? "?sport=nba" : ""}`, { waitUntil: "networkidle" });
       await page.locator("#randomize-bracket").click();
@@ -161,12 +177,16 @@ const server = http.createServer((request, response) => {
       assert.equal(await page.evaluate(() => allGamesPicked()), true);
       assert.equal(await page.evaluate(() => validateSeeding()), "");
       const original = await page.evaluate(() => ({
-        seeds: state.seeds[CONFERENCES[0]], otherPicks: state.picks[CONFERENCES[1]],
+        seeds: state.seeds[CONFERENCES[0]], otherPicks: state.picks[CONFERENCES[1]], picks: state.picks,
       }));
       await page.setViewportSize({ width: 390, height: 844 });
       await firstSeed.click();
       const swap = page.getByRole("option", { name: /Swap with #2,/ });
       await swap.scrollIntoViewIfNeeded();
+      assert.ok(await page.locator("#undo-pick").evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      }), "Undo stays reachable when scrolled to the seeds");
       await page.screenshot({ path: path.join(output, `swap-${sport}-mobile.png`) });
       await swap.click();
       assert.deepEqual(await page.evaluate(() => state.seeds[CONFERENCES[0]]),
@@ -183,6 +203,17 @@ const server = http.createServer((request, response) => {
       }
       await firstSeed.press("Enter");
       assert.deepEqual(await page.evaluate(() => state.seeds[CONFERENCES[0]]), original.seeds);
+      await page.keyboard.press("Control+z");
+      assert.equal(await page.evaluate(() => state.seeds[CONFERENCES[0]][0]), original.seeds[1]);
+      await page.locator("#undo-pick").click();
+      assert.deepEqual(await page.evaluate(() => state.picks), original.picks);
+      assert.equal(await page.locator("#draft-status").textContent(), "Draft saved on this device");
+      const draft = await page.evaluate(() => editablePrediction());
+      await page.reload({ waitUntil: "networkidle" });
+      assert.equal(await page.locator(".seed-row.has-team").count(), 0);
+      await page.locator("#resume-draft").click();
+      assert.deepEqual(await page.evaluate(() => editablePrediction()), draft);
+      assert.equal(records.has(sport), false, "drafts never modify submitted picks");
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page.locator("#randomize-bracket").click();
       assert.equal(await page.locator("#saved-section, .saved-card").count(), 0);
@@ -341,11 +372,23 @@ const server = http.createServer((request, response) => {
       await page.setViewportSize({ width: 1440, height: 1000 });
       // Reload the saved record, then exercise locked/read-only behavior.
       await page.reload({ waitUntil: "networkidle" });
+      if (sport === "nfl") {
+        assert.equal(await page.locator(".seed-row.has-team").count(), 0, "dev NFL always starts blank");
+        await page.locator("#load-saved-bracket").click();
+      }
       assert.equal(await page.evaluate(() => allGamesPicked()), true);
       const persistedTime = records.get(sport).savedAt;
       assert.equal(await page.locator("#save-state time").getAttribute("datetime"), new Date(persistedTime).toISOString(), "reload keeps the saved timestamp");
       await page.locator("#super-bowl-game .team-pick:not(.selected)").click();
+      const changedChampion = await page.evaluate(() => state.picks.superBowl);
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator("#editor-recovery").screenshot({ path: path.join(output, `recover-${sport}.png`) });
+      await page.locator("#resume-draft").click();
+      assert.equal(await page.evaluate(() => state.picks.superBowl), changedChampion);
+      assert.equal(await page.locator("#share-bracket").isDisabled(), true);
+      await page.locator("#editor-tools").screenshot({ path: path.join(output, `undo-${sport}.png`) });
       await page.evaluate(() => setPredictionEditingLocked(true));
+      assert.equal(await page.locator("#undo-pick").isVisible(), false);
       assert.equal(await page.locator("#save-state time").getAttribute("datetime"), new Date(persistedTime).toISOString());
       assert.equal(await page.evaluate(() => state.picks.superBowl), records.get(sport).picks.superBowl, "locking restores the persisted bracket");
       assert.equal(await page.locator(".team-pick:enabled").count(), 0);

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const source = fs.readFileSync(`${__dirname}/../frontend/picks.js`, "utf8");
+const historySource = fs.readFileSync(`${__dirname}/../frontend/editor-history.js`, "utf8");
 const locks = fs.readFileSync(`${__dirname}/../frontend/prediction-window.js`, "utf8");
 
 function control() {
@@ -47,6 +48,7 @@ function boot({ useBracketRules = false } = {}) {
       return { ...JSON.parse(options.body), savedAt: record.savedAt + 60_000 };
     } });
   vm.runInContext(source, sandbox);
+  vm.runInContext(historySource, sandbox);
   vm.runInContext(locks, sandbox);
   sandbox.renderSeedSelectors = () => {};
   if (useBracketRules) {
@@ -153,6 +155,97 @@ test("a locked bracket rejects seed swaps and division changes", () => {
   sandbox.handleSeedChange("AFC", 0, "AFC2");
   sandbox.handleDivisionWinnerChange("AFC", "North", "AFC5");
   assert.equal(sandbox.predictionHasUnsavedChanges(), false);
+});
+
+function draftEditor() {
+  const app = seededEditor();
+  const { sandbox, state, elements } = app;
+  const rows = new Map();
+  sandbox.localStorage = {
+    getItem: key => rows.get(key), setItem: (key, value) => rows.set(key, value),
+    removeItem: key => rows.delete(key),
+  };
+  sandbox.loadAuthSession = () => ({ accessToken: "fixture" });
+  sandbox.decodeJwtPayload = () => ({ sub: "viewer" });
+  sandbox.DIVISION_ORDER = ["North", "South", "East", "West"];
+  sandbox.DIVISION_TEAMS = Object.fromEntries(sandbox.CONFERENCES.map(side =>
+    [side, Object.fromEntries(sandbox.DIVISION_ORDER.map((key, index) => [key, [side + (index + 1)]]))]));
+  state.savedPrediction.savedAt = 100;
+  state.predictionWindow = { season: 2026, devNflUnlocked: true };
+  elements.undoPick = control();
+  sandbox.initializeEditorSession();
+  return { ...app, rows, key: "picks.draft.viewer.nfl.2026" };
+}
+
+test("undo restores every affected round and removes a reverted draft", () => {
+  const { sandbox, state, share, rows, key } = draftEditor();
+  sandbox.handleSeedChange("AFC", 0, "AFC2");
+  assert.equal(state.picks.superBowl, "");
+  assert.equal(share.disabled, true);
+  assert.deepEqual(Object.keys(JSON.parse(rows.get(key)).draft).sort(),
+    ["bracketBuilt", "divisionWinners", "picks", "seeds"]);
+  sandbox.undoEditorChange();
+  assert.deepEqual(state.picks, state.savedPrediction.picks);
+  assert.equal(rows.size, 0);
+  assert.equal(share.disabled, false);
+});
+
+test("drafts are scoped by viewer and season and invalidated by a newer submission", () => {
+  const { sandbox, state, rows, key } = draftEditor();
+  sandbox.handleGamePick("", "super-bowl", "NFC1", true);
+  const recovered = () => vm.runInContext("pendingDraft?.picks.superBowl", sandbox);
+  function reopen() {
+    sandbox.resetEditorSession();
+    sandbox.loadPredictionIntoEditor(false, null);
+    sandbox.initializeEditorSession();
+    assert.equal(sandbox.hasEditorPicks(), false);
+  }
+  reopen();
+  assert.equal(recovered(), "NFC1");
+  sandbox.decodeJwtPayload = () => ({ sub: "other" });
+  reopen();
+  assert.equal(recovered(), undefined);
+  sandbox.decodeJwtPayload = () => ({ sub: "viewer" });
+  state.predictionWindow.season = 2027;
+  reopen();
+  assert.equal(recovered(), undefined);
+  assert.ok(rows.has(key));
+  state.predictionWindow.season = 2026;
+  state.savedPrediction.savedAt++;
+  reopen();
+  assert.equal(recovered(), undefined);
+  assert.equal(rows.size, 0);
+});
+
+test("storage errors do not break edits or undo, and corrupt drafts are ignored", () => {
+  const { sandbox, rows, key, state } = draftEditor();
+  rows.set(key, "{");
+  sandbox.initializeEditorSession();
+  assert.equal(rows.has(key), false);
+  sandbox.localStorage.setItem = () => { throw new Error("storage full"); };
+  sandbox.handleSeedChange("AFC", 0, "AFC2");
+  assert.equal(state.seeds.AFC[0], "AFC2");
+  assert.equal(vm.runInContext("draftStored", sandbox), false);
+  sandbox.undoEditorChange();
+  assert.equal(state.seeds.AFC[0], "AFC1");
+});
+
+test("a temporary loading lock never prefills dev NFL, even when the saved record arrives first", async () => {
+  const { sandbox, state, record } = boot();
+  state.savedPrediction = null;
+  state.predictionsLocked = true;
+  sandbox.loadPredictionIntoEditor(false, null);
+  sandbox.apiRequest = async () => structuredClone(record);
+  await sandbox.refreshSavedPrediction();
+  assert.equal(sandbox.hasEditorPicks(), false);
+  state.predictionWindow = { season: 2026, devNflUnlocked: true };
+  sandbox.setPredictionEditingLocked(false);
+  sandbox.initializeEditorSession();
+  assert.equal(sandbox.hasEditorPicks(), false);
+  assert.deepEqual(state.savedPrediction, record);
+  state.predictionWindow.devNflUnlocked = false;
+  sandbox.initializeEditorSession();
+  assert.deepEqual(state.seeds, record.seeds);
 });
 
 test("first-save state and saved timestamps use persisted metadata and locale date/time", () => {
@@ -294,6 +387,7 @@ test("a saved prediction loaded after the deadline replaces any earlier local dr
   const { sandbox, state, share, record } = boot();
   state.savedPrediction = null;
   state.predictionsLocked = true;
+  state.predictionWindow = { locked: true };
   state.picks.superBowl = "Three";
   sandbox.apiRequest = async () => structuredClone(record);
   await sandbox.refreshSavedPrediction();

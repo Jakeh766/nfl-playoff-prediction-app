@@ -324,9 +324,8 @@ if (dialogs) {
 document.querySelectorAll(".sport-selector button").forEach(button => button.addEventListener("click", () => {
   const sport = button.dataset.sport;
   if (sport === SPORT) return;
-  if (typeof state !== "undefined" && state.bracketBuilt &&
-      (typeof predictionHasUnsavedChanges === "function" ? predictionHasUnsavedChanges() : !state.savedAt) &&
-      !window.confirm("Switch sports and discard your unsaved bracket?")) {
+  if (typeof hasEditorPicks === "function" && hasEditorPicks() && predictionHasUnsavedChanges() &&
+      !state.predictionsLocked && !draftStored && !window.confirm("Switch sports and discard your unsaved bracket?")) {
     return;
   }
   const url = new URL(window.location.href);

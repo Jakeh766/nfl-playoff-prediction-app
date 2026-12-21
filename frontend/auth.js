@@ -174,7 +174,7 @@ async function finishPasswordSignIn(email, password) {
   await refreshProfile();
   if (PAGE === "picks") {
     await refreshSavedPrediction();
-    if (loadAuthSession() && !state.bracketBuilt) openPrediction();
+    if (loadAuthSession()) initializeEditorSession();
   } else if (PAGE === "groups") {
     await refreshGroups();
   }
@@ -489,6 +489,7 @@ function renderLeaderboardProfile() {
 }
 
 function renderAuthentication(signedIn) {
+  const leavingEditor = PAGE === "picks" && state.signedIn && !signedIn;
   state.signedIn = signedIn;
   if (PAGE === "picks" && signedIn) state.predictionLoading = true;
   state.userEmail = signedIn ? currentUserEmail() : "";
@@ -521,6 +522,11 @@ function renderAuthentication(signedIn) {
     state.groupSummaries = {};
   }
   renderLeaderboardProfile();
+  if (leavingEditor) {
+    resetEditorSession();
+    loadPredictionIntoEditor(false, null);
+    initializeEditorSession();
+  }
   if (PAGE === "picks") updateSaveState();
   if (!signedIn && typeof renderGroups === "function") renderGroups();
   updateGroupsNavigation();
@@ -676,6 +682,14 @@ async function submitDeleteAccount(event) {
     await requestCognito("DeleteUser", { AccessToken: accessToken });
     window.siteAnalytics?.track("account_deleted");
 
+    try {
+      const owner = decodeJwtPayload(accessToken).sub;
+      if (owner) {
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith(`picks.draft.${owner}.`)) localStorage.removeItem(key);
+        }
+      }
+    } catch { /* A browser storage error must not interrupt sign-out. */ }
     localStorage.removeItem(TRUSTED_ANALYTICS_KEY);
     clearAuthSession();
     state.savedPrediction = null;

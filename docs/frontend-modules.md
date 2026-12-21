@@ -25,6 +25,7 @@ implementation uses native ES modules loaded only when someone opens a card.
 | `public-bracket.js` | Read-only bracket rendering and public links | Home, Leaderboard, Groups |
 | `leaderboard.js` | Public leaderboard fetching, page rendering and local fixtures | Home, Leaderboard |
 | `picks.js` | Editable seeds/bracket and saved predictions | My Picks |
+| `editor-history.js` | Undo, browser drafts and saved bracket recovery | My Picks |
 | `share-entry.js` | Small adapter that fetches public data and lazily loads sharing | Home, My Picks, Leaderboard, Groups |
 | `sharing.js` | Accessible preview dialog, native sharing, download, link copy | On demand |
 | `share-model.js` | Public-field allowlist, shared bracket-rule adapter, public URL, share capability fallback | On demand |
@@ -35,15 +36,32 @@ implementation uses native ES modules loaded only when someone opens a card.
 Admin analytics keeps its separate authentication and page entry point. No
 framework, bundler, dependency installation, or build step was added.
 
+## Editor recovery and standings
+
+Open NFL picks on dev start blank. **Load saved bracket** opens the submitted
+version. **Resume draft** restores local work for the same sport, season and
+account if the submitted version has not changed. The editor keeps guest drafts
+in session storage and signed-in drafts in local storage. Starting new picks
+replaces the previous draft. Only an explicit save submits a prediction.
+
+**Undo** or Ctrl/Cmd+Z restores up to 50 previous edits in the current page,
+including downstream winners cleared by a seed swap. Reloading resets undo
+history. At the deadline the saved bracket takes precedence.
+
+The API caches compressed public standings in the existing cache table for
+up to 60 seconds per sport and season. Prediction writes invalidate that
+sport. Profile changes invalidate both sports. Conditional writes prevent a
+slow rebuild from replacing a newer revision. Private standings and individual
+brackets bypass this cache.
+
 ## Sharing and privacy
 
 Saving a prediction exposes a standard share icon and visible **Share bracket**
 text in the bracket action row, with a matching accessible label. Sharing is
 disabled before saving and while the draft has unsaved changes. There is no
-separate saved-prediction card. Read-only public brackets offer picks and results
-actions when scoring has started (including a player with zero earned points);
-results respect the selected
-Classic or Upset Edge mode and use its overall rank and score.
+separate saved-prediction card. Only the signed-in owner sees sharing controls
+on a public bracket. Once scoring starts, results images include the overall
+rank and score for the selected Classic or Upset Edge mode.
 
 The image is generated locally as a PNG, with the site's trophy, colors, and
 Oswald/DM Sans fonts. Both picks and results exports show the complete saved
@@ -73,7 +91,7 @@ and the boundary between automated simulations and physical-device testing.
 Existing anonymous read-only brackets on the
 leaderboard remain available independently of this image-only sharing flow.
 
-Sharing always refetches the anonymous public bracket and public leaderboard.
+Sharing refetches the public bracket. Only results images request the public leaderboard.
 Neither private group data nor group URLs pass to the sharing module. Sharing
 from Groups exposes public picks/overall performance only, with no group rank,
 group name, member identifier, password, or invite code. Email, Cognito IDs,

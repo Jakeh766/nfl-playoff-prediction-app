@@ -146,6 +146,10 @@ locals {
       source       = "${var.frontend_dir}/picks.js"
       content_type = "application/javascript; charset=utf-8"
     }
+    "editor-history.js" = {
+      source       = "${var.frontend_dir}/editor-history.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
     "bootstrap.js" = {
       source       = "${var.frontend_dir}/bootstrap.js"
       content_type = "application/javascript; charset=utf-8"

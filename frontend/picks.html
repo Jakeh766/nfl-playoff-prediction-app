@@ -31,6 +31,7 @@
     <script src="/bracket.js?v=1" defer></script>
     <script src="/share-entry.js?v=1" defer></script>
     <script src="/picks.js?v=1" defer></script>
+    <script src="/editor-history.js?v=1" defer></script>
     <script src="/bootstrap.js?v=1" defer></script>
   </head>
   <body data-page="picks">
@@ -50,6 +51,12 @@
           <strong id="prediction-lock-title"></strong>
           <span id="prediction-lock-message"></span>
         </div>
+        <div class="editor-recovery hidden" id="editor-recovery">
+          <span id="recovery-message"></span>
+          <button type="button" class="button button-primary" id="resume-draft">Resume draft</button>
+          <button type="button" class="button button-secondary" id="load-saved-bracket">Load saved bracket</button>
+          <button type="button" class="button button-secondary" id="discard-draft">Discard draft</button>
+        </div>
         <div class="section-heading">
           <div>
             <p class="eyebrow">01 · SET THE FIELD</p>
@@ -59,6 +66,13 @@
           </div>
         </div>
 
+        <div class="editor-tools hidden" id="editor-tools">
+          <span id="draft-status" role="status"></span>
+          <button class="button button-secondary" type="button" id="undo-pick" aria-keyshortcuts="Control+z Meta+z">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3"/></svg>
+            Undo
+          </button>
+        </div>
         <div class="conference-grid">
           <section class="conference-card afc-card">
             <div class="conference-title">

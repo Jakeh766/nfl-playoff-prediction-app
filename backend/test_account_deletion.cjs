@@ -18,6 +18,10 @@ function boot(blocked) {
   };
   const context = vm.createContext({
     deleteAccountPending: false, elements, state: {}, window: {},
+    TRUSTED_ANALYTICS_KEY: "analytics",
+    decodeJwtPayload: () => ({ sub: "user" }),
+    localStorage: { "picks.draft.user.nba.2027": "a", "picks.draft.user.nfl.2026": "b",
+      "picks.draft.other.nfl.2026": "c", removeItem(key) { delete this[key]; } },
     getValidAccessToken: async () => "access",
     apiRequest: async (route, options = {}) => {
       calls.push(`${options.method || "GET"} ${route}`);
@@ -51,4 +55,8 @@ test("account deletion uses the server's cross-sport cleanup before deleting Cog
   await app.context.submitDeleteAccount({ preventDefault() {} });
   assert.deepEqual(app.calls, ["DELETE /api/profile", "DeleteUser"]);
   assert.deepEqual(app.records, { nfl: false, nba: false, profile: false, account: false });
+  assert.equal(app.context.localStorage["picks.draft.user.nba.2027"], undefined);
+  assert.equal(app.context.localStorage["picks.draft.user.nfl.2026"], undefined);
+  assert.equal(app.context.localStorage["picks.draft.other.nfl.2026"], "c");
+  assert.doesNotMatch(app.elements.deleteAccountMessage.textContent, /Could not delete/);
 });
