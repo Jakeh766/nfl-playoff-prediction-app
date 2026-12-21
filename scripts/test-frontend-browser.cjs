@@ -153,6 +153,11 @@ const server = http.createServer((request, response) => {
     for (const sport of ["nfl", "nba"]) {
       await page.goto(`${origin}/picks.html${sport === "nba" ? "?sport=nba" : ""}`, { waitUntil: "networkidle" });
       await page.locator("#randomize-bracket").click();
+      assert.equal(await page.locator(".seed-option").count(), 0, "closed menus start empty");
+      const firstSeed = page.locator("#afc-seeds .seed-combobox").first();
+      await firstSeed.click();
+      assert.equal(await page.locator(".seed-option").count(), sport === "nba" ? 15 : 4);
+      await firstSeed.press("Escape");
       assert.equal(await page.evaluate(() => allGamesPicked()), true);
       assert.equal(await page.evaluate(() => validateSeeding()), "");
       assert.equal(await page.locator("#saved-section, .saved-card").count(), 0);
@@ -166,7 +171,9 @@ const server = http.createServer((request, response) => {
       const firstSaved = records.get(sport).savedAt;
       assert.equal(await page.locator("#save-state time").getAttribute("datetime"), new Date(firstSaved).toISOString());
       const originalChampion = records.get(sport).picks.superBowl;
+      const conferenceCard = await page.locator("#afc-bracket .game-card").first().elementHandle();
       await page.locator("#super-bowl-game .team-pick:not(.selected)").click();
+      assert.ok(await conferenceCard.evaluate(node => node.isConnected), "a final pick reuses both conferences");
       assert.equal(await page.locator("#save-state").textContent(), "Unsaved changes");
       assert.equal(await page.locator("#share-bracket").isDisabled(), true);
       assert.equal(await page.locator("#bracket-share-help").textContent(), "Save changes before sharing");

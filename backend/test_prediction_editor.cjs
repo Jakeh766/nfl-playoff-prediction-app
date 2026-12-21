@@ -50,6 +50,7 @@ function boot() {
   vm.runInContext(locks, sandbox);
   sandbox.renderSeedSelectors = () => {};
   sandbox.renderBracket = () => {};
+  sandbox.renderSuperBowl = () => {};
   sandbox.validateSeeding = () => "";
   sandbox.allGamesPicked = () => true;
   sandbox.getConferenceWinner = conference => state.picks[conference].conf;

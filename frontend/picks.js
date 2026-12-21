@@ -49,6 +49,7 @@ function sortTeamsByProjection(teams) {
 async function loadWinTotals() {
   elements.oddsStatus.textContent =
     `${PROJECTION_HELP_TEXT} Using the bundled preseason sportsbook snapshot while live odds load…`;
+  if (!elements.predictor.classList.contains("hidden")) renderSeedSelectors();
 
   try {
     const response = await fetch(sportUrl("/api/win-totals"), { cache: "no-store" });
@@ -78,10 +79,6 @@ async function loadWinTotals() {
       ? `${PROJECTION_HELP_TEXT} The odds API and frontend versions do not match. Deploy the latest dev build.`
       : `${PROJECTION_HELP_TEXT} Live odds are unavailable; using the bundled preseason sportsbook snapshot.`;
     elements.oddsStatus.title = error.message;
-  }
-
-  if (!elements.predictor.classList.contains("hidden")) {
-    renderSeedSelectors();
   }
 }
 
@@ -169,7 +166,7 @@ function renderConferenceSeeds(conference, container) {
       label: `${conference} ${division} winner`,
       placeholder: `Select ${division} winner`,
       selected: selectedTeam,
-      groups: [{ teams: sortTeamsByProjection(DIVISION_TEAMS[conference][division]) }],
+      groups: [{ teams: DIVISION_TEAMS[conference][division] }],
       disabled: state.predictionsLocked,
       isUnavailable: () => false,
       onSelect: (team) => handleDivisionWinnerChange({ target: { dataset: button.dataset, value: team } }),
@@ -188,6 +185,11 @@ function renderConferenceSeeds(conference, container) {
   const divisionPicksComplete = divisionWinnersComplete(conference);
   const divisionWinnerTeams = new Set(Object.values(state.divisionWinners[conference]).filter(Boolean));
   const selectedTeams = new Set(state.seeds[conference].filter(Boolean));
+  const winnerGroups = [{ teams: [...divisionWinnerTeams] }];
+  const wildCardGroups = DIVISION_ORDER.map((division) => ({
+    label: `${conference} ${division}`,
+    teams: DIVISION_TEAMS[conference][division],
+  }));
   for (let index = 0; index < 7; index += 1) {
     if (index === 4) {
       const group = document.createElement("div");
@@ -198,18 +200,12 @@ function renderConferenceSeeds(conference, container) {
     }
 
     const selectedSeedTeam = state.seeds[conference][index];
-    const groups = index < 4
-      ? [{ teams: sortTeamsByProjection([...divisionWinnerTeams]) }]
-      : DIVISION_ORDER.map((division) => ({
-          label: `${conference} ${division}`,
-          teams: sortTeamsByProjection(DIVISION_TEAMS[conference][division]),
-        }));
     appendSeedRow({
       conference,
       container,
       index,
       selected: selectedSeedTeam,
-      groups,
+      groups: index < 4 ? winnerGroups : wildCardGroups,
       disabled: state.predictionsLocked || !divisionPicksComplete,
       placeholder: !divisionPicksComplete
         ? "Pick all division winners first"
@@ -416,14 +412,14 @@ function getConferenceWinner(conference, precomputedGames) {
   return final.teams.find((team) => team?.name === state.picks[conference].conf) || null;
 }
 
-function renderBracket() {
-  const afcGames = getConferenceGames(CONFERENCES[0]);
-  const nfcGames = getConferenceGames(CONFERENCES[1]);
-  clearInvalidDownstreamPicks(CONFERENCES[0], afcGames);
-  clearInvalidDownstreamPicks(CONFERENCES[1], nfcGames);
-
-  renderConferenceBracket(CONFERENCES[0], elements.afcBracket, getConferenceGames(CONFERENCES[0]));
-  renderConferenceBracket(CONFERENCES[1], elements.nfcBracket, getConferenceGames(CONFERENCES[1]));
+function renderBracket(changedConference = null) {
+  for (const conference of CONFERENCES) {
+    if (changedConference && changedConference !== conference) continue;
+    const games = getConferenceGames(conference);
+    clearInvalidDownstreamPicks(conference, games);
+    const container = conference === CONFERENCES[0] ? elements.afcBracket : elements.nfcBracket;
+    renderConferenceBracket(conference, container, games);
+  }
   renderSuperBowl();
 }
 
@@ -522,27 +518,25 @@ function createGameCard(conference, game, isSuperBowl = false) {
 
 function handleGamePick(conference, gameId, teamName, isSuperBowl) {
   if (state.predictionsLocked) return;
+  if ((isSuperBowl ? state.picks.superBowl : state.picks[conference][gameId]) === teamName) return;
   const wasComplete = allGamesPicked();
-  const hadBothFinalists = Boolean(
-    getConferenceWinner(CONFERENCES[0]) && getConferenceWinner(CONFERENCES[1]),
-  );
+  const pickingFinalist = !isSuperBowl && gameId === "conf";
+  const hadBothFinalists = pickingFinalist && CONFERENCES.every(side => getConferenceWinner(side));
 
   if (isSuperBowl) {
     state.picks.superBowl = teamName;
+    renderSuperBowl();
   } else {
     state.picks[conference][gameId] = teamName;
+    renderBracket(conference);
   }
-  renderBracket();
   updateSaveState();
 
   if (!wasComplete && allGamesPicked()) {
     window.siteAnalytics?.track("bracket_completed", { bracketType: SPORT });
   }
 
-  const hasBothFinalists = Boolean(
-    getConferenceWinner(CONFERENCES[0]) && getConferenceWinner(CONFERENCES[1]),
-  );
-  if (!isSuperBowl && gameId === "conf" && !hadBothFinalists && hasBothFinalists) {
+  if (pickingFinalist && !hadBothFinalists && CONFERENCES.every(side => getConferenceWinner(side))) {
     requestAnimationFrame(() => {
       elements.superBowlGame.scrollIntoView({ behavior: "smooth", block: "center" });
     });
@@ -666,9 +660,9 @@ function predictionHasUnsavedChanges() {
     predictionSnapshot(saved, includeDivisions);
 }
 
-function canShareEditorPrediction() {
+function canShareEditorPrediction(dirty = predictionHasUnsavedChanges()) {
   return Boolean(state.signedIn && state.savedPrediction && !state.predictionLoadFailed &&
-    !state.predictionLoading && !state.predictionSaving && !state.predictionDeleting && !predictionHasUnsavedChanges());
+    !state.predictionLoading && !state.predictionSaving && !state.predictionDeleting && !dirty);
 }
 
 function updateSaveState() {
@@ -695,7 +689,7 @@ function updateSaveState() {
     state.predictionDeleting || state.predictionLoading || state.predictionLoadFailed || clean;
   elements.savePrediction.setAttribute("aria-busy", String(state.predictionSaving));
   const share = elements.bracketShareSlot.querySelector("button");
-  if (share) share.disabled = !canShareEditorPrediction() || share.getAttribute("aria-busy") === "true";
+  if (share) share.disabled = !canShareEditorPrediction(dirty) || share.getAttribute("aria-busy") === "true";
   const help = state.predictionLoadFailed ? "Refresh before sharing"
     : !saved ? "Save your prediction before sharing"
     : dirty ? "Save changes before sharing" : "";
@@ -843,7 +837,8 @@ function createTeamCombobox({
   anchor.append(listbox);
 
   const options = [];
-  groups.forEach((group) => {
+  let renderedTotals;
+  function appendGroup(group) {
     if (!group.teams.length) return;
     let parent = listbox;
     if (group.label) {
@@ -859,7 +854,7 @@ function createTeamCombobox({
       listbox.append(parent);
     }
 
-    group.teams.forEach((team) => {
+    sortTeamsByProjection(group.teams).forEach((team) => {
       const option = document.createElement("div");
       const optionIndex = options.length;
       const wins = projectedWins(team).toFixed(1);
@@ -892,7 +887,7 @@ function createTeamCombobox({
         if (!unavailable) chooseTeam(team);
       });
     });
-  });
+  }
 
   let activeIndex = -1;
 
@@ -914,13 +909,22 @@ function createTeamCombobox({
   }
 
   function openListbox(direction = 0) {
-    if (button.disabled || !options.length) return;
+    if (button.disabled) return;
+    // Build only the menu in use. Live totals can arrive while a menu is open.
+    if (renderedTotals !== state.winTotals) {
+      options.length = 0;
+      listbox.replaceChildren();
+      activeIndex = -1;
+      groups.forEach(appendGroup);
+      renderedTotals = state.winTotals;
+    }
+    if (!options.length) return;
     closeTeamCombobox();
     listbox.hidden = false;
     anchor.classList.add("is-open");
     anchor.closest(".conference-card")?.classList.add("has-open-seed");
-    const below = window.innerHeight - anchor.getBoundingClientRect().bottom;
-    const above = anchor.getBoundingClientRect().top;
+    const { top: above, bottom } = anchor.getBoundingClientRect();
+    const below = window.innerHeight - bottom;
     if (below < 300 && above > below) anchor.classList.add("opens-up");
     const space = anchor.classList.contains("opens-up") ? above : below;
     listbox.style.maxHeight = `${Math.max(120, Math.min(360, space - 16))}px`;
@@ -1010,7 +1014,7 @@ function renderNbaSeeds(conference, container) {
       container,
       index,
       selected,
-      groups: [{ teams: sortTeamsByProjection(TEAMS[conference]) }],
+      groups: [{ teams: TEAMS[conference] }],
       disabled: state.predictionsLocked,
       placeholder: `Select seed ${index + 1}`,
       isUnavailable: (team) => team !== selected && selectedTeams.has(team),
