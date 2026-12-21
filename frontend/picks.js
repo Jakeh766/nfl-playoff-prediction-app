@@ -173,7 +173,6 @@ function renderConferenceSeeds(conference, container) {
       selected: selectedTeam,
       groups: [{ teams: DIVISION_TEAMS[conference][division] }],
       disabled: state.predictionsLocked,
-      isUnavailable: () => false,
       onSelect: (team) => handleDivisionWinnerChange(conference, division, team),
     });
     field.append(label, control);
@@ -184,7 +183,7 @@ function renderConferenceSeeds(conference, container) {
   const seedingHeading = document.createElement("div");
   seedingHeading.className = "seed-group-heading seed-order-group";
   seedingHeading.innerHTML =
-    "<strong>2. Rank Division Winners</strong><span>Choices sorted by projected wins</span>";
+    "<strong>2. Rank Division Winners</strong><span>Drag teams to reorder</span>";
   container.appendChild(seedingHeading);
 
   const divisionPicksComplete = divisionWinnersComplete(conference);
@@ -192,7 +191,7 @@ function renderConferenceSeeds(conference, container) {
   const winnerGroups = [{ teams: [...divisionWinnerTeams] }];
   const wildCardGroups = DIVISION_ORDER.map((division) => ({
     label: `${conference} ${division}`,
-    teams: DIVISION_TEAMS[conference][division],
+    teams: DIVISION_TEAMS[conference][division].filter(team => !divisionWinnerTeams.has(team)),
   }));
   for (let index = 0; index < 7; index += 1) {
     if (index === 4) {
@@ -214,7 +213,6 @@ function renderConferenceSeeds(conference, container) {
       placeholder: !divisionPicksComplete
         ? "Pick all division winners first"
         : index < 4 ? `Select seed ${index + 1}` : "Select a wild-card team",
-      isUnavailable: (team) => index >= 4 && divisionWinnerTeams.has(team),
     });
   }
 }
@@ -228,9 +226,16 @@ function handleSeedChange(conference, index, team) {
     if (!divisionWinnersComplete(conference) || winner !== (index < 4)) return;
   }
   const previousIndex = seeds.indexOf(team);
-  rememberEditor();
+  const swap = previousIndex >= 0 && seeds[index];
+  rememberEditor(swap ? `${team} and ${swap} swap` : `${team} at seed #${index + 1}`);
   if (previousIndex >= 0) seeds[previousIndex] = seeds[index];
   seeds[index] = team;
+  if (!IS_NBA && index < 4) {
+    const ranked = seeds.slice(0, 4);
+    if (ranked.filter(Boolean).length === 3) {
+      seeds[ranked.indexOf("")] = Object.values(state.divisionWinners[conference]).find(name => !ranked.includes(name));
+    }
+  }
   refreshAfterSeeding(conference);
 }
 
@@ -242,7 +247,8 @@ function handleDivisionWinnerChange(conference, division, team) {
   const seeds = state.seeds[conference];
   const winnerIndex = previous ? seeds.indexOf(previous) : -1;
   const wildCardIndex = seeds.indexOf(team);
-  rememberEditor();
+  rememberEditor(wildCardIndex >= 4 && winnerIndex >= 0
+    ? `${team} and ${previous} swap` : `${team} as ${conference} ${division} winner`);
   winners[division] = team;
   if (winnerIndex >= 0) seeds[winnerIndex] = team;
   if (wildCardIndex >= 4) seeds[wildCardIndex] = previous;
@@ -311,7 +317,7 @@ function buildBracket() {
 
   const firstBuild = !state.bracketBuilt;
   if (firstBuild) {
-    rememberEditor();
+    rememberEditor("bracket creation");
     state.picks = createEmptyPicks();
     window.siteAnalytics?.track("bracket_created", { bracketType: SPORT });
   }
@@ -327,7 +333,7 @@ function buildBracket() {
 function randomizeBracket() {
   if (!TEST_MODE || state.predictionsLocked) return;
 
-  rememberEditor();
+  rememberEditor("random bracket");
   state.divisionWinners = createEmptyDivisionWinners();
   state.seeds = emptySeeds();
   state.picks = createEmptyPicks();
@@ -529,7 +535,7 @@ function handleGamePick(conference, gameId, teamName, isSuperBowl) {
   const pickingFinalist = !isSuperBowl && gameId === "conf";
   const hadBothFinalists = pickingFinalist && CONFERENCES.every(side => getConferenceWinner(side));
 
-  rememberEditor();
+  rememberEditor(`${teamName} game pick`);
   if (isSuperBowl) {
     state.picks.superBowl = teamName;
     renderSuperBowl();
@@ -816,20 +822,21 @@ function closeTeamCombobox() {
   openTeamCombobox = null;
 }
 
-document.addEventListener("pointerdown", (event) => {
+function dismissOutsidePicker(event) {
   if (openTeamCombobox && !openTeamCombobox.anchor.contains(event.target)) {
     closeTeamCombobox();
   }
-});
+  const pending = document.querySelector('.seed-combobox[aria-pressed="true"]');
+  if (pending && event.target.closest(".seed-combobox[aria-pressed]")?.dataset.conference !== pending.dataset.conference) {
+    pending.setAttribute("aria-pressed", "false");
+  }
+}
 
-document.addEventListener("focusin", (event) => {
-  if (openTeamCombobox && !openTeamCombobox.anchor.contains(event.target)) {
-    closeTeamCombobox();
-  }
-});
+document.addEventListener("pointerdown", dismissOutsidePicker);
+document.addEventListener("focusin", dismissOutsidePicker);
 
 function createTeamCombobox({
-  anchor, button, id, label, placeholder, selected, groups, disabled, isUnavailable, onSelect,
+  anchor, button, id, label, placeholder, selected, groups, disabled, onSelect,
 }) {
   button.id = `${id}-button`;
   button.disabled = disabled;
@@ -869,29 +876,18 @@ function createTeamCombobox({
       const option = document.createElement("div");
       const optionIndex = options.length;
       const wins = projectedWins(team).toFixed(1);
-      const unavailable = isUnavailable(team);
-      const seed = state.seeds[button.dataset.conference].indexOf(team) + 1;
-      const action = seed && team !== selected && !unavailable
-        ? `${selected ? "Swap with" : "Move from"} #${seed}` : "";
       option.className = "seed-option";
       option.id = `${listbox.id}-option-${optionIndex}`;
       option.dataset.team = team;
       option.setAttribute("role", "option");
       option.setAttribute("aria-selected", String(team === selected));
-      option.setAttribute("aria-label", [team, action, `${wins} projected wins`].filter(Boolean).join(", "));
-      if (unavailable) option.setAttribute("aria-disabled", "true");
+      option.setAttribute("aria-label", [team, `${wins} projected wins`].filter(Boolean).join(", "));
       const logo = createTeamLogo(team, "seed-option-logo");
       logo.alt = "";
       logo.setAttribute("aria-hidden", "true");
       const teamName = document.createElement("span");
       teamName.className = "seed-option-name";
       teamName.textContent = team;
-      if (action) {
-        const hint = document.createElement("span");
-        hint.className = "seed-option-action";
-        hint.textContent = action;
-        teamName.append(hint);
-      }
       const winTotal = document.createElement("span");
       winTotal.className = "seed-option-wins";
       winTotal.textContent = wins;
@@ -899,12 +895,12 @@ function createTeamCombobox({
       parent.append(option);
       options.push(option);
       option.addEventListener("pointermove", (event) => {
-        if (event.pointerType === "mouse" && openTeamCombobox?.button === button && !unavailable) {
+        if (event.pointerType === "mouse" && openTeamCombobox?.button === button) {
           setActiveOption(optionIndex);
         }
       });
       option.addEventListener("click", () => {
-        if (!unavailable) chooseTeam(team);
+        chooseTeam(team);
       });
     });
   }
@@ -921,11 +917,7 @@ function createTeamCombobox({
   }
 
   function moveActive(direction) {
-    let next = activeIndex;
-    do {
-      next = (next + direction + options.length) % options.length;
-    } while (options[next].getAttribute("aria-disabled") === "true" && next !== activeIndex);
-    if (options[next].getAttribute("aria-disabled") !== "true") setActiveOption(next);
+    setActiveOption((activeIndex + direction + options.length) % options.length);
   }
 
   function openListbox(direction = 0) {
@@ -952,14 +944,12 @@ function createTeamCombobox({
     button.setAttribute("aria-expanded", "true");
     openTeamCombobox = { button, listbox, anchor };
     const selectedIndex = options.findIndex((option) => option.dataset.team === selected);
-    const enabled = options.filter((option) => option.getAttribute("aria-disabled") !== "true");
-    const initial = selectedIndex >= 0 ? options[selectedIndex] : direction < 0 ? enabled.at(-1) : enabled[0];
+    const initial = selectedIndex >= 0 ? options[selectedIndex] : direction < 0 ? options.at(-1) : options[0];
     setActiveOption(options.indexOf(initial));
     if (direction && selectedIndex >= 0) moveActive(direction);
   }
 
   function chooseTeam(team) {
-    if (isUnavailable(team)) return;
     closeTeamCombobox();
     if (team === selected) return;
     onSelect(team);
@@ -984,9 +974,7 @@ function createTeamCombobox({
     } else if (event.key === "Home" || event.key === "End") {
       if (!isOpen) return;
       event.preventDefault();
-      const ordered = event.key === "Home" ? options : [...options].reverse();
-      const target = ordered.find((option) => option.getAttribute("aria-disabled") !== "true");
-      if (target) setActiveOption(options.indexOf(target));
+      setActiveOption(event.key === "Home" ? 0 : options.length - 1);
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       if (isOpen) chooseTeam(options[activeIndex].dataset.team);
@@ -1023,7 +1011,19 @@ function enableSeedDrag(button, conference, index, selected) {
   handle.setAttribute("aria-hidden", "true");
   button.append(handle);
 
-  // Taps still open the picker. Touch scrolling works everywhere except the grip.
+  button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+  button.addEventListener("keydown", event => {
+    if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const to = index + (event.key === "ArrowUp" ? -1 : 1);
+    const move = seedDropAction(conference, index, to);
+    if (!move) return;
+    move();
+    document.getElementById(`seed-${conference.toLowerCase()}-${to}-button`)?.focus();
+  });
+
+  // Touch scrolling works everywhere except the grip.
   let suppressClick = false;
   button.addEventListener("click", event => {
     if (suppressClick && event.detail) event.stopImmediatePropagation();
@@ -1126,7 +1126,7 @@ function enableSeedDrag(button, conference, index, selected) {
   });
 }
 
-function appendSeedRow({ conference, container, index, selected, groups, disabled, placeholder, isUnavailable }) {
+function appendSeedRow({ conference, container, index, selected, groups, disabled, placeholder }) {
   const row = document.createElement("div");
   row.className = "seed-row";
   if (!IS_NBA && index >= 4) row.classList.add("wild-card-seed");
@@ -1142,6 +1142,35 @@ function appendSeedRow({ conference, container, index, selected, groups, disable
   row.append(number);
   completeSeedRow(row, selected, button, placeholder);
   if (selected && !disabled) enableSeedDrag(button, conference, index, selected);
+  const available = groups.map(group => ({
+    ...group, teams: group.teams.filter(team => !state.seeds[conference].includes(team)),
+  }));
+  if (selected && !available.some(group => group.teams.length)) {
+    // Fully ranked NFL winners have no replacements. Allow two taps to swap.
+    row.querySelector(".seed-chevron").remove();
+    button.id = `seed-${conference.toLowerCase()}-${index}-button`;
+    button.disabled = disabled;
+    button.setAttribute("aria-label", `${conference} seed ${index + 1}: ${selected}. Select two seeds to swap`);
+    button.setAttribute("aria-pressed", "false");
+    const pending = () => container.querySelector('.seed-combobox[aria-pressed="true"]');
+    button.addEventListener("keydown", event => {
+      if (event.key === "Escape") pending()?.setAttribute("aria-pressed", "false");
+    });
+    button.addEventListener("click", () => {
+      const first = pending();
+      if (!first) {
+        button.setAttribute("aria-pressed", "true");
+        showToast("Select another division winner to swap, or tap again to cancel.");
+      } else if (first === button) {
+        button.setAttribute("aria-pressed", "false");
+      } else {
+        seedDropAction(conference, Number(first.dataset.seedIndex), index)?.();
+        document.getElementById(button.id)?.focus();
+      }
+    });
+    container.append(row);
+    return;
+  }
   createTeamCombobox({
     anchor: row,
     button,
@@ -1149,9 +1178,8 @@ function appendSeedRow({ conference, container, index, selected, groups, disable
     label: `${conference} seed ${index + 1}`,
     placeholder,
     selected,
-    groups,
+    groups: available,
     disabled,
-    isUnavailable,
     onSelect: (team) => handleSeedChange(conference, index, team),
   });
   container.append(row);
@@ -1169,7 +1197,6 @@ function renderNbaSeeds(conference, container) {
       groups: [{ teams: TEAMS[conference] }],
       disabled: state.predictionsLocked,
       placeholder: `Select seed ${index + 1}`,
-      isUnavailable: () => false,
     });
   });
 }

@@ -94,6 +94,23 @@ function seededEditor(nba = false) {
   return app;
 }
 
+test("ranking a third NFL winner fills only the remaining slot and undoes both picks together", () => {
+  for (let vacant = 0; vacant < 4; vacant++) {
+    const { sandbox, state, elements } = seededEditor();
+    elements.undoPick = control();
+    state.bracketBuilt = false;
+    const third = (vacant + 1) % 4;
+    const expected = [...state.seeds.AFC];
+    state.seeds.AFC[vacant] = "";
+    state.seeds.AFC[third] = "";
+    const before = [...state.seeds.AFC];
+    sandbox.handleSeedChange("AFC", third, expected[third]);
+    assert.deepEqual(state.seeds.AFC, expected);
+    sandbox.undoEditorChange();
+    assert.deepEqual(state.seeds.AFC, before);
+  }
+});
+
 test("NFL wild cards swap without losing valid winners, and swapping back restores sharing", () => {
   const { state, sandbox, share } = seededEditor();
   sandbox.handleSeedChange("AFC", 4, "AFC7");

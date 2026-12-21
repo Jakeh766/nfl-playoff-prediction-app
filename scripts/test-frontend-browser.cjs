@@ -219,6 +219,22 @@ async function checkSeedDragging(page, sport) {
     const division = await guest.page.evaluate(() => state.divisionWinners.AFC.North);
     assert.ok(division);
     assert.equal(await guest.page.locator("#draft-status").textContent(), "Draft saved in this tab");
+    for (const i of [1, 2, 3]) {
+      await guest.page.locator("#afc-seeds .division-combobox").nth(i).click();
+      await guest.page.getByRole("option").first().click();
+    }
+    const ranks = guest.page.locator("#afc-seeds .seed-combobox");
+    for (const i of [3, 0, 2]) {
+      await ranks.nth(i).click();
+      const choices = guest.page.getByRole("option");
+      const remaining = await guest.page.evaluate(() =>
+        Object.values(state.divisionWinners.AFC).filter(team => !state.seeds.AFC.includes(team)));
+      assert.deepEqual((await choices.evaluateAll(nodes => nodes.map(n => n.dataset.team))).sort(), remaining.sort());
+      await choices.first().click();
+    }
+    assert.equal(await guest.page.evaluate(() => state.seeds.AFC.filter(Boolean).length), 4);
+    await guest.page.locator("#undo-pick").click();
+    assert.deepEqual(await guest.page.evaluate(() => state.seeds.AFC.map(Boolean)), [true,false,false,true,false,false,false]);
     await guest.page.reload({ waitUntil: "networkidle" });
     assert.equal(await guest.page.evaluate(() => state.divisionWinners.AFC.North), "");
     await guest.page.locator("#resume-draft").click();
@@ -233,9 +249,10 @@ async function checkSeedDragging(page, sport) {
       await page.locator("#randomize-bracket").click();
       assert.equal(await page.locator(".seed-option").count(), 0, "closed menus start empty");
       const firstSeed = page.locator("#afc-seeds .seed-combobox").first();
-      await firstSeed.click();
-      assert.equal(await page.locator(".seed-option").count(), sport === "nba" ? 15 : 4);
-      await firstSeed.press("Escape");
+      const picker = page.locator("#afc-seeds .seed-combobox").nth(sport === "nba" ? 0 : 4);
+      await picker.click();
+      assert.equal(await page.locator(".seed-option").count(), sport === "nba" ? 7 : 9);
+      await picker.press("Escape");
       assert.equal(await page.evaluate(() => allGamesPicked()), true);
       assert.equal(await page.evaluate(() => validateSeeding()), "");
       await checkSeedDragging(page, sport);
@@ -243,28 +260,24 @@ async function checkSeedDragging(page, sport) {
         seeds: state.seeds[CONFERENCES[0]], otherPicks: state.picks[CONFERENCES[1]], picks: state.picks,
       }));
       await page.setViewportSize({ width: 390, height: 844 });
-      await firstSeed.click();
-      const swap = page.getByRole("option", { name: /Swap with #2,/ });
-      await swap.scrollIntoViewIfNeeded();
+      await firstSeed.scrollIntoViewIfNeeded();
+      if (sport === "nba") {
+        await firstSeed.press("Alt+ArrowDown");
+      } else {
+        await firstSeed.click();
+        assert.equal(await page.locator(".seed-listbox:visible").count(), 0);
+        await page.locator("#afc-seeds .seed-combobox").nth(1).click();
+      }
+      assert.match(await page.locator("#undo-pick").getAttribute("title"), /^Undo .* and .* swap$/);
       assert.ok(await page.locator("#undo-pick").evaluate(node => {
         const rect = node.getBoundingClientRect();
         return node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
       }), "Undo stays reachable when scrolled to the seeds");
-      await page.screenshot({ path: path.join(output, `swap-${sport}-mobile.png`) });
-      await swap.click();
       assert.deepEqual(await page.evaluate(() => state.seeds[CONFERENCES[0]]),
         [original.seeds[1], original.seeds[0], ...original.seeds.slice(2)]);
       assert.deepEqual(await page.evaluate(() => state.picks[CONFERENCES[1]]), original.otherPicks);
       assert.equal(await page.evaluate(() => validateSeeding()), "");
-      assert.ok(await firstSeed.evaluate(node => document.activeElement === node));
-      await firstSeed.press("Enter");
-      await firstSeed.press("Home");
-      const options = await page.getByRole("option").all();
-      for (const option of options) {
-        if (await option.getAttribute("data-team") === original.seeds[0]) break;
-        await firstSeed.press("ArrowDown");
-      }
-      await firstSeed.press("Enter");
+      await firstSeed.press("Alt+ArrowDown");
       assert.deepEqual(await page.evaluate(() => state.seeds[CONFERENCES[0]]), original.seeds);
       await page.keyboard.press("Control+z");
       assert.equal(await page.evaluate(() => state.seeds[CONFERENCES[0]][0]), original.seeds[1]);

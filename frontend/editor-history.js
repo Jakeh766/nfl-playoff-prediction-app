@@ -16,8 +16,8 @@ function hasEditorPicks() {
     Object.values(state.divisionWinners[side] || {}).some(Boolean));
 }
 
-function rememberEditor() {
-  editorHistory.push(editablePrediction());
+function rememberEditor(action) {
+  editorHistory.push({ action, prediction: editablePrediction() });
   if (editorHistory.length > 50) editorHistory.shift();
 }
 
@@ -141,6 +141,9 @@ function updateEditorTools(dirty) {
     : "Your saved bracket stays on your account until you save changes.";
   elements.editorTools.classList.toggle("hidden", state.predictionsLocked || (!editorHistory.length && !draftStatus));
   elements.draftStatus.textContent = draftStatus || (state.savedPrediction && !dirty ? "Saved to your account" : "");
+  const undoLabel = editorHistory.length ? `Undo ${editorHistory.at(-1).action}` : "Undo";
+  elements.undoPick.title = undoLabel;
+  elements.undoPick.setAttribute("aria-label", undoLabel);
   elements.undoPick.disabled = !editorHistory.length || busy;
   for (const control of [elements.resumeDraft, elements.discardDraft, elements.loadSavedBracket]) {
     control.disabled = busy;
@@ -149,7 +152,7 @@ function updateEditorTools(dirty) {
 
 function undoEditorChange() {
   if (state.predictionsLocked || !editorHistory.length || elements.undoPick.disabled) return;
-  loadPredictionIntoEditor(false, editorHistory.pop());
+  loadPredictionIntoEditor(false, editorHistory.pop().prediction);
   finishEditorEdit();
   showToast("Last change undone.");
 }
@@ -166,7 +169,7 @@ function initializeEditorTools() {
   });
   elements.resumeDraft.addEventListener("click", () => {
     if (state.predictionsLocked || !pendingDraft) return;
-    rememberEditor();
+    rememberEditor("resuming draft");
     loadPredictionIntoEditor(false, pendingDraft);
     finishEditorEdit();
   });
@@ -176,7 +179,7 @@ function initializeEditorTools() {
   });
   elements.loadSavedBracket.addEventListener("click", () => {
     if (state.predictionsLocked || !state.savedPrediction) return;
-    if (hasEditorPicks()) rememberEditor();
+    if (hasEditorPicks()) rememberEditor("loading saved bracket");
     loadPredictionIntoEditor(false);
     if (!pendingDraft) finishEditorEdit();
   });

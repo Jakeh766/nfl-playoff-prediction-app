@@ -1547,6 +1547,12 @@ body[data-page="picks"] > main {
   font-size: 13px;
 }
 
+#undo-pick {
+  width: 44px;
+  flex: none;
+  padding: 0;
+}
+
 .editor-tools .button,
 .editor-recovery .button {
   min-height: 44px;
@@ -1996,7 +2002,11 @@ body[data-sport="nba"] .conference-logo-fallback {
   width: 12px;
   height: 18px;
   transform: translateY(-50%);
-  background: radial-gradient(circle, var(--nba-seed-placeholder) 1.5px, transparent 1.7px) 0 0 / 6px 6px;
+  background: radial-gradient(circle, var(--nba-seed-placeholder) 1.8px, transparent 2px) 0 0 / 6px 6px;
+}
+
+.seed-combobox[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 3px var(--gold);
 }
 
 .seed-drag-source {
@@ -2140,14 +2150,6 @@ body[data-sport="nba"] .conference-logo-fallback {
   display: none;
 }
 
-.seed-option-action {
-  display: block;
-  margin-top: 3px;
-  font: 700 12px/1.25 var(--body);
-  color: var(--link);
-  text-transform: none;
-}
-
 .seed-option:hover,
 .seed-option.is-active {
   background: var(--nba-seed-hover-end);
@@ -2163,16 +2165,6 @@ body[data-sport="nba"] .conference-logo-fallback {
 .seed-option[aria-selected="true"].is-active,
 .seed-option[aria-selected="true"]:hover {
   outline-color: #ffffff;
-}
-
-.seed-option[aria-disabled="true"] {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-
-.seed-option[aria-disabled="true"]:hover {
-  background: transparent;
-  outline: none;
 }
 
 .seed-number {

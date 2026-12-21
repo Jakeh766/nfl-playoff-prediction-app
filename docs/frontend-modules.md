@@ -44,7 +44,10 @@ account if the submitted version has not changed. The editor keeps guest drafts
 in session storage and signed-in drafts in local storage. Starting new picks
 replaces the previous draft. Only an explicit save submits a prediction.
 
-Drag a seed by its number or select another team from its menu. A drop swaps
+Seed menus show only unranked teams. Ranking the third NFL division winner
+fills the remaining slot in the same edit. Once all four are ranked, tap two
+division winners to swap them. Drag a seed by its number or use Alt + Up/Down
+on a focused seed to reorder teams. A drop swaps
 two teams or moves one into an empty seed. NFL division winners and wild cards
 can trade places across those groups only if both teams share a division.
 Escape or a drop outside the highlighted rows cancels the move.
