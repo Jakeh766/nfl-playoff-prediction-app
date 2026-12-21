@@ -15,6 +15,7 @@ import secrets
 import statistics
 import time
 import uuid
+import zlib
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from urllib.parse import unquote
@@ -26,6 +27,7 @@ API_VERSION = 2
 ODDS_URL = "https://www.vegasinsider.com/nfl/odds/win-totals/"
 CACHE_KEY = "current"
 CACHE_TTL_SECONDS = int(os.environ.get("CACHE_TTL_SECONDS", "21600"))
+LEADERBOARD_TTL_SECONDS = 60
 PREDICTION_LOCK_AT = os.environ.get(
     "PREDICTION_LOCK_AT", "2099-12-31T23:59:59Z"
 )
@@ -366,6 +368,7 @@ def put_profile(user_id: str, event: dict) -> dict:
 
     if previous_name and previous_name != normalized_name:
         delete_name_reservation(table, user_id, previous_name)
+    invalidate_leaderboards("nfl", "nba")
     return profile
 
 
@@ -373,6 +376,7 @@ def delete_profile(user_id: str) -> None:
     table = profiles_table()
     existing = get_profile(user_id)
     table.delete_item(Key={"profileKey": profile_item_key(user_id)})
+    invalidate_leaderboards("nfl", "nba")
     if existing and existing.get("normalizedName"):
         delete_name_reservation(table, user_id, existing["normalizedName"])
 
@@ -384,9 +388,8 @@ def public_profile(profile: dict) -> dict:
     }
 
 
-def scan_all(table) -> list[dict]:
+def scan_all(table, **scan_arguments) -> list[dict]:
     items = []
-    scan_arguments = {}
     while True:
         result = table.scan(**scan_arguments)
         items.extend(result.get("Items", []))
@@ -433,13 +436,13 @@ def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = 
     results = results if results is not None else load_season_results()
     profiles = {
         item["profileKey"].removeprefix("user#"): item
-        for item in (scan_all(profiles_table()) if member_ids is None else
+        for item in (scan_all(profiles_table(), ConsistentRead=True) if member_ids is None else
                      batch_get(profiles_table(), "profileKey", [profile_item_key(user) for user in member_ids]))
         if item.get("recordType") == "profile"
         and item.get("profileKey", "").startswith("user#")
     }
     entries = []
-    predictions = (scan_all(predictions_table()) if member_ids is None else
+    predictions = (scan_all(predictions_table(), ConsistentRead=True) if member_ids is None else
                    batch_get(predictions_table(), "profileKey", [prediction_key(user) for user in member_ids]))
     for prediction in predictions:
         if prediction.get("sport", "nfl") != SPORT.get():
@@ -498,8 +501,55 @@ def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = 
     }
 
 
+def leaderboard_cache_key(sport: str) -> str:
+    season = NBA["season"] if sport == "nba" else PREDICTION_LOCK_AT[:4]
+    return f"public-standings:v1:{sport}:{season}"
+
+
+def invalidate_leaderboards(*sports: str) -> None:
+    if not os.environ.get("CACHE_TABLE"):
+        return
+    for sport in sports:
+        try:
+            # Replacing the revision also blocks older in-flight builds from
+            # putting a previous name or deleted prediction back into the cache.
+            cache_table().put_item(Item={"cacheKey": leaderboard_cache_key(sport),
+                                         "revision": uuid.uuid4().hex})
+        except Exception:
+            print('{"type":"leaderboard_cache_invalidation_failed"}')
+
+
 def get_leaderboard() -> dict:
-    return build_leaderboard()
+    """Share only the sanitized public board. Group and personal reads bypass this."""
+    if not os.environ.get("CACHE_TABLE"):
+        return build_leaderboard()
+    key = leaderboard_cache_key(SPORT.get())
+    now = int(time.time())
+    try:
+        table = cache_table()
+        item = table.get_item(Key={"cacheKey": key}, ConsistentRead=True).get("Item", {})
+        if item.get("expiresAt", 0) > now:
+            return json.loads(zlib.decompress(bytes(item["board"])))
+    except Exception:
+        print('{"type":"leaderboard_cache_read_failed"}')
+        return build_leaderboard()
+
+    board = build_leaderboard()
+    try:
+        data = zlib.compress(json.dumps(board, default=encode_decimal, separators=(",", ":")).encode())
+        # Keep room for metadata under DynamoDB's single-item limit.
+        if len(data) < 390_000:
+            condition = ({"ConditionExpression": "#rev = :previous",
+                          "ExpressionAttributeNames": {"#rev": "revision"},
+                          "ExpressionAttributeValues": {":previous": item["revision"]}}
+                         if "revision" in item else {"ConditionExpression": "attribute_not_exists(cacheKey)"})
+            table.put_item(Item={"cacheKey": key, "revision": uuid.uuid4().hex,
+                                 "expiresAt": now + LEADERBOARD_TTL_SECONDS, "board": data},
+                           **condition)
+    except Exception as error:
+        if not is_conditional_failure(error):
+            print('{"type":"leaderboard_cache_write_failed"}')
+    return board
 
 
 def public_bracket(profile: dict, prediction: dict) -> dict:
@@ -1029,12 +1079,13 @@ def get_win_totals() -> dict:
         }
 
 
-def response(status_code: int, payload: dict) -> dict:
-    def encode_decimal(value):
-        if isinstance(value, Decimal):
-            return int(value) if value % 1 == 0 else float(value)
-        raise TypeError
+def encode_decimal(value):
+    if isinstance(value, Decimal):
+        return int(value) if value % 1 == 0 else float(value)
+    raise TypeError
 
+
+def response(status_code: int, payload: dict) -> dict:
     return {
         "statusCode": status_code,
         "headers": {
@@ -1143,11 +1194,13 @@ def get_prediction(user_id: str) -> dict | None:
 def put_prediction(user_id: str, event: dict) -> dict:
     prediction = validate_prediction(user_id, parse_body(event))
     predictions_table().put_item(Item=prediction)
+    invalidate_leaderboards(SPORT.get())
     return prediction
 
 
 def delete_prediction(user_id: str) -> None:
     predictions_table().delete_item(Key={"profileKey": prediction_key(user_id)})
+    invalidate_leaderboards(SPORT.get())
 
 
 GROUP_PASSWORD_ITERATIONS = 310_000
