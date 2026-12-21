@@ -95,12 +95,14 @@ def settings():
     return config
 
 
-def cached_report(provider, start, end):
+def cached_report(provider, start, end, *, preview_prefix=None):
     # DynamoDB cache and leases work across Lambda containers. Authorization is
     # already checked; provider responses never live in public/CDN/browser caches.
     table = boto3.resource("dynamodb").Table(os.environ["ADMIN_ANALYTICS_CACHE_TABLE"])
     version = "v7" if provider == "custom" else "v8" if provider == "goatcounter" else "v4"
     key = "v3:seasons:all" if provider == "seasons" else f"{version}:{provider}:{start}:{end}"
+    if preview_prefix:
+        key = f"preview:prod:{key}"
     now = int(time.time())
     item = table.get_item(Key={"cacheKey": key}, ConsistentRead=True).get("Item", {})
     if int(item.get("freshUntil", 0)) > now and item.get("report"):
@@ -138,7 +140,8 @@ def cached_report(provider, start, end):
     ttl = 900
     try:
         config = {} if provider in {"custom", "seasons"} else settings()
-        report = PROVIDERS[provider](config, start, end)
+        options = {"preview_prefix": preview_prefix} if preview_prefix else {}
+        report = PROVIDERS[provider](config, start, end, **options)
         if provider == "goatcounter":
             # Pending exports need a short retry, not the normal 15-minute cache.
             ttl = min(900, max(30, int(report.pop("_cache_seconds", 900))))
@@ -182,17 +185,28 @@ def handler(event, _context):
     path = event.get("rawPath", "")
     if event.get("requestContext", {}).get("http", {}).get("method") != "GET":
         return response(404, {"message": "Not found"})
+    # Only a verified dev admin may select the deployment-defined production
+    # source. No client-supplied table, log group, prefix or credentials.
+    params = dict(event.get("queryStringParameters") or {})
+    preview_prefix = None
+    if "preview" in params:
+        if (environment != "dev" or params.pop("preview") != "production" or
+                not os.getenv("ADMIN_PREVIEW_PREFIX")):
+            return response(400, {"message": "Invalid report source."})
+        preview_prefix = os.environ["ADMIN_PREVIEW_PREFIX"]
+    source = "prod" if preview_prefix else environment
     try:
-        start, end = date_range(event.get("queryStringParameters") or {})
+        start, end = date_range(params)
     except ValueError as error:
         return response(400, {"message": str(error)})
     if path == "/api/admin/analytics":
-        return response(200, {"environment": environment, "providers": list(NAMES),
+        return response(200, {"environment": environment, "sourceEnvironment": source, "providers": list(NAMES),
                               "range": {"start": str(start), "end": str(end), "timezone": "UTC"}})
     provider = path.removeprefix("/api/admin/analytics/")
     if provider not in NAMES:
         return response(404, {"message": "Not found"})
     try:
-        return response(200, cached_report(provider, start, end))
+        report = cached_report(provider, start, end, preview_prefix=preview_prefix)
+        return response(200, {**report, "sourceEnvironment": source})
     except Exception:
         return response(503, {"message": "Report storage is unavailable. Try again later."})

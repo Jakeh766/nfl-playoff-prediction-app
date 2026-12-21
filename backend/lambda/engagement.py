@@ -38,8 +38,8 @@ def record(event, payload):
                                    ":milliseconds": milliseconds})
 
 
-def report(start, end):
-    table = boto3.resource("dynamodb").Table(os.environ["ADMIN_ANALYTICS_CACHE_TABLE"])
+def report(start, end, *, table_name=None):
+    table = boto3.resource("dynamodb").Table(table_name or os.environ["ADMIN_ANALYTICS_CACHE_TABLE"])
     daily = {str(start + timedelta(days=i)): None for i in range((end - start).days + 1)}
     totals = {bucket: 0 for bucket in BUCKETS}
     months = sorted({day[:7] for day in daily})

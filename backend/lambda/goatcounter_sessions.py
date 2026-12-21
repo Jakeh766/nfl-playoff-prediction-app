@@ -162,7 +162,7 @@ def export_snapshot(site, request):
     return request(f"export/{export_id}/download", binary=True), metadata["num_rows"], timestamp(item["snapshotAt"])
 
 
-def report(settings, start, end, request, *, include_traffic=False):
+def report(settings, start, end, request, *, include_traffic=False, environment=None):
     label = "Distinct visitors (GoatCounter sessions)"
     definition = ("Cookieless short-lived session estimate across all public pages for the selected UTC dates; "
                   "not a permanent person ID. The same session counts once across pages and days. "
@@ -191,7 +191,7 @@ def report(settings, start, end, request, *, include_traffic=False):
         if start > as_of.date():
             result["note"] += " This export predates the selected range."
             return finish(60)
-        traffic = traffic_counts(compressed, start, end, collected_from, rows, environment=os.environ.get("ENVIRONMENT", "dev"))
+        traffic = traffic_counts(compressed, start, end, collected_from, rows, environment=environment or os.environ.get("ENVIRONMENT", "dev"))
         traffic.update(collectedFrom=collected_from.isoformat(), asOf=as_of.isoformat())
         result["value"] = traffic["sessions"]
         result["note"] += (f" Export requested {as_of.isoformat()}; refreshed at most hourly. "

@@ -675,12 +675,13 @@ resource "aws_lambda_function" "backend" {
       ADMIN_ANALYTICS_CONFIG_PARAMETER   = "/${local.resource_prefix}/admin-analytics/config"
       ADMIN_GOOGLE_CREDENTIALS_PARAMETER = "/${local.resource_prefix}/admin-analytics/google-service-account"
       ADMIN_ANALYTICS_LOG_GROUP          = local.analytics_log_group
-    })
+    }, var.environment == "dev" ? { ADMIN_PREVIEW_PREFIX = var.project_name } : {})
   }
 
   depends_on = [
     aws_iam_role_policy.lambda_cache,
     aws_iam_role_policy.admin_analytics,
+    aws_iam_role_policy.analytics_preview,
     aws_iam_role_policy_attachment.lambda_logs,
   ]
 }

@@ -59,6 +59,23 @@ variables {
 
 run "dev_admin_resources" {
   command = plan
+  assert {
+    condition = (
+      aws_lambda_function.backend.environment[0].variables.ADMIN_PREVIEW_PREFIX == "nfl-playoff-predictor" &&
+      length(jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement) == 4 &&
+      jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[0].Action == ["logs:StartQuery"] &&
+      jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[0].Resource[0] == "arn:aws:logs:us-east-1:123456789012:log-group:/aws/lambda/nfl-playoff-predictor-backend" &&
+      jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[1].Action == ["dynamodb:GetItem"] &&
+      jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[1].Condition["ForAllValues:StringLike"]["dynamodb:LeadingKeys"] == ["engagement:v1:????-??"] &&
+      alltrue([for i, table in ["groups", "predictions"] :
+        jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[i + 2].Resource == "arn:aws:dynamodb:us-east-1:123456789012:table/nfl-playoff-predictor-${table}" &&
+        jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[i + 2].Action == ["dynamodb:Scan"] &&
+        jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[i + 2].Condition.StringEquals["dynamodb:Select"] == "SPECIFIC_ATTRIBUTES" &&
+        !contains(jsondecode(aws_iam_role_policy.analytics_preview[0].policy).Statement[i + 2].Condition["ForAllValues:StringEquals"]["dynamodb:Attributes"], "picks")
+      ])
+    )
+    error_message = "Dev preview must limit production reads to backend logs, monthly engagement counters and projected reporting fields."
+  }
   override_resource {
     target          = aws_dynamodb_table.admin_analytics_cache[0]
     override_during = plan
@@ -107,6 +124,10 @@ run "dev_admin_resources" {
 
 run "prod_admin_resources" {
   command = plan
+  assert {
+    condition     = length(aws_iam_role_policy.analytics_preview) == 0 && !contains(keys(aws_lambda_function.backend.environment[0].variables), "ADMIN_PREVIEW_PREFIX")
+    error_message = "Production cannot enable the dev preview."
+  }
   override_resource {
     target          = aws_dynamodb_table.groups
     override_during = plan

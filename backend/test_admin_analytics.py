@@ -142,6 +142,49 @@ class AdminTests(unittest.TestCase):
                     report.assert_called_once()
                 report.reset_mock()
 
+    def test_preview_is_dev_admin_only_and_deployment_controlled(self):
+        with patch.object(admin, "cached_report") as report:
+            for provider in ["", *admin.NAMES]:
+                req = event(provider)
+                req["queryStringParameters"]["preview"] = "production"
+                with patch.dict(os.environ, ADMIN_PREVIEW_PREFIX=""):
+                    self.assertEqual(admin.handler(req, None)["statusCode"], 400)
+                with patch.dict(os.environ, ADMIN_PREVIEW_PREFIX="app", ENVIRONMENT="prod"):
+                    self.assertEqual(admin.handler(req, None)["statusCode"], 400)
+                with patch.dict(os.environ, ADMIN_PREVIEW_PREFIX="app"):
+                    denied = event(provider, ["member"])
+                    denied["queryStringParameters"]["preview"] = "production"
+                    self.assertEqual(admin.handler(denied, None)["statusCode"], 403)
+                    req["queryStringParameters"]["preview"] = "other-table"
+                    self.assertEqual(admin.handler(req, None)["statusCode"], 400)
+            report.assert_not_called()
+
+    def test_preview_isolates_all_reports_including_last_good_and_all_seasons(self):
+        with patch.dict(os.environ, ADMIN_PREVIEW_PREFIX="app"), patch.object(admin, "settings", return_value={}):
+            index = event()
+            index["queryStringParameters"]["preview"] = "production"
+            session = json.loads(admin.handler(index, None)["body"])
+            self.assertEqual((session["environment"], session["sourceEnvironment"]), ("dev", "prod"))
+            for provider in admin.NAMES:
+                adapter = Mock(side_effect=[{"metrics": [1]}, TimeoutError(), {"metrics": [2]}])
+                request = event(provider)
+                preview = event(provider)
+                preview["queryStringParameters"]["preview"] = "production"
+                with patch.dict(admin.PROVIDERS, {provider: adapter}):
+                    dev = json.loads(admin.handler(request, None)["body"])
+                    failed = json.loads(admin.handler(preview, None)["body"])
+                    self.assertEqual(failed["status"], "unavailable")
+                    self.assertEqual(failed["metrics"], [])
+                    for key, item in self.cache.items.items():
+                        if key.startswith("preview:prod:"):
+                            item["freshUntil"] = 0
+                    actual = json.loads(admin.handler(preview, None)["body"])
+                    self.assertEqual(adapter.call_args.kwargs, {"preview_prefix": "app"})
+                    self.assertEqual((actual["sourceEnvironment"], actual["metrics"]), ("prod", [2]))
+                    self.assertEqual(json.loads(admin.handler(request, None)["body"])["metrics"], dev["metrics"])
+                    self.assertEqual(dev["sourceEnvironment"], "dev")
+                    self.assertEqual(adapter.call_count, 3)
+
     def test_production_traffic_uses_authorized_private_cache_and_provider(self):
         adapter = Mock(return_value={"metrics": [], "tables": [], "note": "Production traffic"})
         with patch.dict(os.environ, {"ENVIRONMENT": "prod"}), patch.object(admin, "settings", return_value={}) as settings, \
@@ -353,6 +396,38 @@ class ProviderTests(unittest.TestCase):
                 providers.custom({}, self.start, self.end)
             query.assert_not_called()
 
+    def test_preview_uses_fixed_production_sources_without_changing_dev_state(self):
+        with patch.object(providers, "cloudwatch_query", return_value=[]) as query:
+            providers.custom({}, self.start, self.end, preview_prefix="app")
+            self.assertIn('environment = "prod"', query.call_args.args[0])
+            self.assertEqual(query.call_args.kwargs["log_group"], "/aws/lambda/app-backend")
+            self.active.assert_called_once_with(self.start, self.end, table_name="app-admin-analytics-cache")
+        with patch.object(providers.season_analytics, "reporting_resource") as resource:
+            table = resource.return_value.Table
+            table.return_value.scan.return_value = {}
+            providers.season_analytics.report({}, self.start, self.end, preview_prefix="app")
+            self.assertEqual([call.args[0] for call in table.call_args_list], ["app-predictions", "app-groups"])
+            for call in table.return_value.scan.call_args_list:
+                self.assertEqual(call.kwargs["Select"], "SPECIFIC_ATTRIBUTES")
+                self.assertNotIn("picks", call.kwargs["ExpressionAttributeNames"].values())
+        config = {"goatcounter": {"token": "test", "sessions_started_at": "2026-10-05T12:00:00Z"},
+                  "search_console": {"site_url": "sc-domain:predictplayoffs.com"}}
+        with patch.object(providers.goatcounter_sessions, "report", return_value=(
+                {"value": None, "note": ""}, 900, None)) as sessions, patch.object(providers, "http_json", return_value={}) as http:
+            traffic = providers.goatcounter(config, self.start, self.end, preview_prefix="app")
+            self.assertEqual(traffic["trackingStart"], "2026-10-08")
+            self.assertEqual(sessions.call_args.kwargs["environment"], "prod")
+            self.assertTrue(config["goatcounter"]["sessions_started_at"].startswith("2026-10-05"))
+            for call in http.call_args_list:
+                paths = parse_qs(urlsplit(call.args[0]).query)["include_paths"][0]
+                self.assertEqual(set(paths.split(",")), providers.goatcounter_sessions.public_paths("prod"))
+        with patch.object(providers, "google_token", return_value="test"), patch.object(providers, "http_json", return_value={}) as http:
+            providers.search_console(config, self.start, self.end, preview_prefix="app")
+            self.assertEqual(len(http.call_args_list), 6)
+            for call in http.call_args_list:
+                self.assertIn("dimensionFilterGroups", call.args[2])
+        self.assertEqual(os.environ["ENVIRONMENT"], "dev")
+
     def test_production_search_is_restricted_to_production_hosts_on_every_query(self):
         with patch.dict(os.environ, {"ENVIRONMENT": "prod"}), patch.object(providers, "google_token", return_value="server-only") as token, \
                 patch.object(providers, "http_json", return_value={}) as http:
@@ -469,7 +544,12 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('"GET /api/admin/analytics/{provider}"', config)
         self.assertIn('authorization_type = "JWT"', config)
         self.assertIn('authorizer_id      = aws_apigatewayv2_authorizer.analytics.id', config)
-        self.assertNotIn('var.environment == "dev"', config)
+        shared, preview = config.split('resource "aws_iam_role_policy" "analytics_preview"')
+        preview, routes = preview.split('# The player API')
+        self.assertNotIn('var.environment == "dev"', shared + routes)
+        self.assertIn('var.environment == "dev" ? 1 : 0', preview)
+        for forbidden in ("ssm:", "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:DeleteItem", "-profiles"):
+            self.assertNotIn(forbidden, preview)
         self.assertIn('count        = 1', config)
         self.assertIn('name         = "admin"', config)
         self.assertNotIn('"ssm:*"', config)

@@ -77,6 +77,48 @@ resource "aws_iam_role_policy" "admin_analytics" {
   })
 }
 
+# Dev's admin preview reads production sources. Never grant writes, credential
+# reads, profile access, or general access to the production report cache.
+resource "aws_iam_role_policy" "analytics_preview" {
+  count = var.environment == "dev" ? 1 : 0
+  name  = "${local.resource_prefix}-analytics-preview"
+  role  = aws_iam_role.lambda.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat([
+      {
+        Effect = "Allow"
+        Action = ["logs:StartQuery"]
+        Resource = [
+          "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${var.project_name}-backend",
+          "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${var.project_name}-backend:*",
+        ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["dynamodb:GetItem"]
+        Resource = "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${var.project_name}-admin-analytics-cache"
+        Condition = {
+          "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = ["engagement:v1:????-??"] }
+          Null                      = { "dynamodb:LeadingKeys" = "false" }
+        }
+      }
+      ], [for table, fields in {
+        predictions = ["profileKey", "ownerId", "sport", "season", "bracketBuilt"]
+        groups      = ["groupKey", "recordType", "groupId", "sports", "scoringOption", "scoringOptions", "userId", "sport", "season", "entries"]
+        } : {
+        Effect   = "Allow"
+        Action   = ["dynamodb:Scan"]
+        Resource = "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${var.project_name}-${table}"
+        Condition = {
+          "ForAllValues:StringEquals" = { "dynamodb:Attributes" = fields }
+          StringEquals                = { "dynamodb:Select" = "SPECIFIC_ATTRIBUTES" }
+          Null                        = { "dynamodb:Attributes" = "false" }
+        }
+    }])
+  })
+}
+
 # The player API keeps its original, single-audience JWT authorizer.
 resource "aws_cognito_user_pool_client" "analytics" {
   name                          = "${local.resource_prefix}-analytics"
