@@ -185,7 +185,8 @@ async function checkSeedDragging(page, sport) {
       } else if (url.pathname === "/api/leaderboard") {
         assert.equal(request.headers().authorization, undefined);
         result = { season: sport === "nba" ? 2027 : 2026, entries: record ? [{ leaderboardName: "JakeH", superBowl: record.picks.superBowl,
-          scores: { classic: record.score, vegas: record.vegasScore } }] : [] };
+          scores: { classic: { ...record.score, projected: 217.34, ceiling: 258 }, vegas: { ...record.vegasScore, projected: 230.21, ceiling: 281 } } }] : [],
+          forecast: { lines: 8, markets: 3, count: 3000, updatedAt: "2026-12-20T12:00:00Z" } };
       }
       await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(result) });
     });
@@ -625,7 +626,8 @@ async function checkSeedDragging(page, sport) {
     await home.route("**/api/groups/crew/leaderboard*", route => route.fulfill({ json: {
       groupName: "Sunday Crew", scoringOption: "classic", status: "Playoffs in progress",
       members: [{ displayName: "JakeH", hasPrediction: true, isCurrentUser: true, isCommissioner: true }],
-      entries: [{ leaderboardName: "JakeH", hasPrediction: true, total: 172, regularSeason: 100, playoffs: 72 }],
+      forecast: { lines: 0, markets: 0, count: 3000, updatedAt: "2026-12-20T12:00:00Z" },
+      entries: [{ leaderboardName: "JakeH", hasPrediction: true, total: 172, regularSeason: 100, playoffs: 72, projected: 220, ceiling: 255, winProbability: 100 }],
     } }));
     for (const sport of ["nfl", "nba"]) {
       const start = `${origin}/${sport === "nba" ? "nba" : "index"}.html`;
@@ -639,6 +641,9 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await home.evaluate(() => state.picks.superBowl), records.get(sport).picks.superBowl);
       await home.goto(start, { waitUntil: "networkidle" });
       await home.locator("#home-memberships a").click();
+      await home.locator('button[data-sort-key="winProbability"]').click();
+      assert.equal(await home.locator(".group-win").textContent(), "100%");
+      assert.match(await home.locator(".forecast-info summary").textContent(), /Model only/);
       await home.locator("#group-leaderboard-table-shell .score-detail-toggle").click();
       await home.screenshot({ path: path.join(output, `site-group-${sport}.png`) });
       assert.equal(await home.locator("#group-leaderboard-table-shell").evaluate(node => node.scrollWidth <= node.clientWidth), true);
@@ -668,9 +673,14 @@ async function checkSeedDragging(page, sport) {
       await owner.page.getByRole("button", { name: "Close sharing" }).click();
       await owner.page.locator("#close-public-bracket").click();
       assert.equal(await owner.page.locator(".leaderboard-row.is-me").count(), 1);
+      await owner.page.locator('button[data-sort-key="projected"]').click();
+      assert.equal(await owner.page.locator(".projected-score").textContent(), "217.3");
+      assert.match(await owner.page.locator(".forecast-info summary").textContent(), /Odds \+ model/);
       await owner.page.locator(".score-detail-toggle").click();
+      assert.match(await owner.page.locator(".score-detail").textContent(), /Ceiling 258/);
       assert.match(await owner.page.locator(".score-detail").textContent(), /Field .*100.*Playoffs 72/);
       await owner.page.locator("#upset-leaderboard-mode").click();
+      assert.equal(await owner.page.locator(".projected-score").textContent(), "230.2");
       await owner.page.locator(".leaderboard-player-button").click();
       await owner.page.getByRole("button", { name: "Share my results", exact: true }).click();
       await owner.page.locator("[data-share-download]:not([disabled])").waitFor();

@@ -46,7 +46,24 @@ function highlightLeaderboardPlayer() {
   }
 }
 
-function addScoreBreakdown(total, row, entry, field, playoffs) {
+function showForecastInfo(body, forecast) {
+  const details = body.closest?.(".leaderboard-table-shell")?.querySelector?.(".forecast-info");
+  if (!details) return;
+  const summary = details.querySelector("summary");
+  const source = details.querySelector("[data-forecast-source]");
+  summary.textContent = forecast?.final ? "Final results" : "Projections unavailable";
+  source.textContent = forecast?.final ? "All outcomes are settled." : "Waiting for a current forecast.";
+  if (!forecast?.updatedAt) return;
+  const stamp = new Date(forecast.updatedAt).toLocaleString(undefined,
+    { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  const market = forecast.lines || forecast.markets;
+  summary.textContent = `${market ? "Odds + model" : "Model only"} · Updated ${stamp}`;
+  source.textContent = `${Number(forecast.count).toLocaleString()} simulations using records, schedules and preseason ratings. ` +
+    (market ? `ESPN supplied ${forecast.lines} game lines and ${forecast.markets} futures markets. Other outcomes are modeled.`
+      : "Current odds were unavailable. All remaining outcomes are modeled.");
+}
+
+function addScoreBreakdown(total, row, entry, field, playoffs, score) {
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "score-detail-toggle";
@@ -63,8 +80,11 @@ function addScoreBreakdown(total, row, entry, field, playoffs) {
     const detail = document.createElement("tr");
     detail.className = "score-detail";
     const cell = document.createElement("td");
-    cell.colSpan = 6;
+    cell.colSpan = row.children.length;
     cell.textContent = `Field + seeding ${field}  ·  Playoffs ${playoffs}`;
+    if (score.projected != null) {
+      cell.textContent += `  ·  Projected ${formatLeaderboardScore(score.projected, 1)}  ·  Ceiling ${score.ceiling}`;
+    }
     detail.append(cell);
     row.after(detail);
     toggle.setAttribute("aria-expanded", "true");
@@ -80,6 +100,8 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
   updateLeaderboardSortIndicators(body, sortState);
   body.innerHTML = "";
   const limit = Number(body.dataset.limit || 0);
+  const group = body.id === "group-leaderboard-body";
+  if (!limit) showForecastInfo(body, (group ? state.groupLeaderboard : state.leaderboard)?.forecast);
   // Home receives ranked entries and has no independent sorting controls.
   const sortedEntries = limit ? entries : sortLeaderboardEntries(entries, sortState, mode);
   const visibleEntries = limit > 0 ? sortedEntries.slice(0, limit) : sortedEntries;
@@ -129,8 +151,19 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
     if (body.id === "leaderboard-body" && limit) {
       row.append(rank, player, total);
     } else {
-      if (hasPrediction && score.total != null) addScoreBreakdown(total, row, entry, regularSeason.textContent, playoffs.textContent);
-      row.append(rank, player, createLeaderboardChampionCell(entry), regularSeason, playoffs, total);
+      if (hasPrediction && score.total != null) addScoreBreakdown(total, row, entry, regularSeason.textContent, playoffs.textContent, score);
+      const projection = document.createElement("td");
+      projection.className = "projected-score";
+      projection.textContent = formatLeaderboardScore(score.projected, 1);
+      row.append(rank, player, createLeaderboardChampionCell(entry), regularSeason, playoffs, total, projection);
+      if (group) {
+        const win = document.createElement("td");
+        win.className = "group-win";
+        const chance = score.winProbability;
+        win.textContent = chance == null ? "—" : chance > 0 && chance < 1 ? "<1%" :
+          chance > 99 && chance < 100 ? ">99%" : `${Math.round(chance)}%`;
+        row.appendChild(win);
+      }
     }
     body.appendChild(row);
   });

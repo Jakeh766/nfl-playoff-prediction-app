@@ -10,6 +10,8 @@ const LEADERBOARD_SORT_META = {
   player: { label: "Player", numeric: false },
   field: { label: "Field and seeding", numeric: true },
   playoffs: { label: "Playoffs", numeric: true },
+  projected: { label: "Projected points", numeric: true },
+  winProbability: { label: "Group win probability", numeric: true },
   total: { label: "Total", numeric: true },
 };
 const DEFAULT_LEADERBOARD_SORT = { key: "rank", direction: "ascending" };
@@ -51,8 +53,10 @@ function leaderboardSortValue(entry, key, mode = "classic") {
       return numericLeaderboardValue(score.regularSeason);
     case "playoffs":
       return numericLeaderboardValue(score.playoffs);
+    case "projected":
+    case "winProbability":
     case "total":
-      return numericLeaderboardValue(score.total);
+      return numericLeaderboardValue(score[key]);
     default:
       return null;
   }
