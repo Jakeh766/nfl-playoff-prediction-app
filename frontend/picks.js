@@ -125,7 +125,7 @@ function renderConferenceSeeds(conference, container) {
   const divisionHeading = document.createElement("div");
   divisionHeading.className = "seed-group-heading";
   divisionHeading.innerHTML =
-    "<strong>1. Pick Division Winners</strong><span>Choose one team from each division</span>";
+    "<strong>Division winners</strong>";
   container.appendChild(divisionHeading);
 
   const divisionGrid = document.createElement("div");
@@ -180,13 +180,13 @@ function renderConferenceSeeds(conference, container) {
   });
   container.appendChild(divisionGrid);
 
+  if (!divisionWinnersComplete(conference)) return;
   const seedingHeading = document.createElement("div");
   seedingHeading.className = "seed-group-heading seed-order-group";
   seedingHeading.innerHTML =
-    "<strong>2. Rank Division Winners</strong><span>Drag teams to reorder</span>";
+    "<strong>Rank division winners</strong><span>Drag teams to reorder</span>";
   container.appendChild(seedingHeading);
 
-  const divisionPicksComplete = divisionWinnersComplete(conference);
   const divisionWinnerTeams = new Set(Object.values(state.divisionWinners[conference]).filter(Boolean));
   const winnerGroups = [{ teams: [...divisionWinnerTeams] }];
   const wildCardGroups = DIVISION_ORDER.map((division) => ({
@@ -198,7 +198,7 @@ function renderConferenceSeeds(conference, container) {
       const group = document.createElement("div");
       group.className = "seed-group-heading wild-card-group";
       group.innerHTML =
-        "<strong>3. Pick Wild Cards</strong><span>Seeds 5–7 · unlock after division picks</span>";
+        "<strong>Wild cards</strong><span>Seeds 5–7</span>";
       container.appendChild(group);
     }
 
@@ -209,10 +209,8 @@ function renderConferenceSeeds(conference, container) {
       index,
       selected: selectedSeedTeam,
       groups: index < 4 ? winnerGroups : wildCardGroups,
-      disabled: state.predictionsLocked || !divisionPicksComplete,
-      placeholder: !divisionPicksComplete
-        ? "Pick all division winners first"
-        : index < 4 ? `Select seed ${index + 1}` : "Select a wild-card team",
+      disabled: state.predictionsLocked,
+      placeholder: index < 4 ? `Select seed ${index + 1}` : "Select a wild-card team",
     });
   }
 }
@@ -324,7 +322,9 @@ function buildBracket() {
   state.bracketBuilt = true;
   renderBracket();
   elements.bracketSection.classList.remove("hidden");
+  if (elements.fieldStep) elements.fieldStep.hidden = true;
   if (firstBuild) finishEditorEdit();
+  else updateSaveState();
   requestAnimationFrame(() => {
     elements.bracketSection.scrollIntoView({ behavior: "smooth", block: "start" });
   });
@@ -382,11 +382,12 @@ function randomizeBracket() {
   ]).name;
 
   elements.seedingMessage.textContent = "";
+  if (elements.fieldStep) elements.fieldStep.hidden = true;
   renderSeedSelectors();
   renderBracket();
   elements.bracketSection.classList.remove("hidden");
   finishEditorEdit();
-  showToast("Random seeds and game picks are ready.");
+  showToast("Random bracket ready.");
 
   requestAnimationFrame(() => {
     elements.bracketSection.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -440,7 +441,7 @@ function renderConferenceBracket(conference, container, games) {
   const rounds = [
     { key: "wildCard", label: IS_NBA ? "First Round" : "Wild Card" },
     { key: "divisional", label: IS_NBA ? "Conference Semifinals" : "Divisional" },
-    { key: "championship", label: `Pick ${conference} Champion` },
+    { key: "championship", label: `${conference} champion` },
   ];
 
   rounds.forEach(({ key, label }) => {
@@ -463,10 +464,8 @@ function createGameCard(conference, game, isSuperBowl = false) {
   const card = document.createElement("div");
   card.className = "game-card";
 
-  const title = document.createElement("div");
-  title.className = "game-title";
-  title.textContent = game.title;
-  card.appendChild(title);
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", game.title);
 
   const selectedTeam = isSuperBowl
     ? state.picks.superBowl
@@ -498,9 +497,7 @@ function createGameCard(conference, game, isSuperBowl = false) {
     name.className = "team-name";
     name.textContent = team
       ? getTeamNickname(team.name)
-      : index === 0
-        ? "Awaiting winner"
-        : "Pick prior games";
+      : "TBD";
     if (team) button.title = team.name;
 
     const check = document.createElement("span");
@@ -566,7 +563,7 @@ function renderSuperBowl() {
 
   elements.superBowlStatus.textContent = missingFinalists.length
     ? `Choose the ${missingFinalists.join(" and ")} to unlock the final.`
-    : "Both finalists are set. Click a team below to crown your champion.";
+    : state.picks.superBowl ? "" : "Pick your champion.";
 
   const game = {
     id: "super-bowl",
@@ -681,6 +678,7 @@ function updateSaveState() {
   const saved = state.savedPrediction;
   const dirty = predictionHasUnsavedChanges();
   updateEditorTools(dirty);
+  if (elements.fieldStep) updatePickSteps();
   const clean = Boolean(saved && !dirty);
   state.savedAt = saved?.savedAt ?? null;
   elements.saveState.classList.toggle("saved", clean);
@@ -711,8 +709,88 @@ function updateSaveState() {
   elements.deletePrediction.disabled = state.predictionSaving || state.predictionDeleting;
 }
 
+function showField() {
+  elements.fieldStep.hidden = false;
+  updatePickSteps();
+  elements.stepField.focus({ preventScroll: true });
+  elements.stepField.scrollIntoView({ block: "start" });
+}
+
+function reviewPicks() {
+  elements.fieldStep.hidden = true;
+  updatePickSteps();
+  elements.reviewSummary.closest(".final-actions").scrollIntoView({ block: "end" });
+  const target = elements.savePrediction.disabled
+    ? elements.bracketShareSlot.querySelector("button:enabled") : elements.savePrediction;
+  target?.focus({ preventScroll: true });
+}
+
+function goToNextPick() {
+  let next;
+  if (!elements.fieldStep.hidden) {
+    if (!validateSeeding()) return elements.stepGames.click();
+    next = elements.fieldStep.querySelector(
+      '.division-combobox:enabled:has(.is-placeholder), .seed-row:not(.has-team) .seed-combobox:enabled');
+  } else {
+    if (allGamesPicked()) return reviewPicks();
+    next = elements.bracketSection.querySelector(".game-card:not(:has(.selected)) .team-pick:enabled");
+  }
+  next?.focus({ preventScroll: true });
+  next?.scrollIntoView({ block: "center" });
+}
+
+function updatePickSteps() {
+  const { stepField, stepGames, stepReview, fieldStep, pickProgress } = elements;
+  const complete = state.bracketBuilt && allGamesPicked();
+  const editing = !fieldStep.hidden;
+  const fieldReady = !validateSeeding();
+  const locked = state.predictionsLocked;
+  elements.bracketSection.classList.toggle("hidden", editing || !state.bracketBuilt);
+  const active = editing ? stepField : complete ? stepReview : stepGames;
+  for (const step of [stepField, stepGames, stepReview]) {
+    if (active === step) step.setAttribute("aria-current", "step");
+    else step.removeAttribute("aria-current");
+  }
+  stepGames.disabled = !state.bracketBuilt && (locked || !fieldReady);
+  stepReview.disabled = !complete;
+  stepReview.lastChild.textContent = locked ? "Review" : "Review & save";
+  elements.editSeeds.textContent = locked ? "View teams" : "Edit teams";
+  elements.buildBracket.textContent = state.bracketBuilt ? "Back to bracket" : "Build bracket";
+  elements.buildBracket.disabled = locked || !fieldReady;
+  elements.reviewSummary.textContent = complete
+    ? `${getTeamNickname(state.picks[CONFERENCES[0]].conf)} vs ${getTeamNickname(state.picks[CONFERENCES[1]].conf)} · ${getTeamNickname(state.picks.superBowl)} win`
+    : "";
+  elements.savePrediction.hidden = !complete;
+  pickProgress.disabled = locked;
+  if (editing) {
+    const selected = CONFERENCES.reduce((sum, side) => sum + (IS_NBA
+      ? state.seeds[side].filter(Boolean).length
+      : Object.values(state.divisionWinners[side]).filter(Boolean).length +
+        state.seeds[side].slice(4).filter(Boolean).length), 0);
+    const count = SEED_COUNT * 2;
+    pickProgress.textContent = fieldReady ? (state.bracketBuilt ? "View bracket →" : "Build bracket →")
+      : selected === count ? "Rank winners →" : `${selected} of ${count} teams`;
+  } else {
+    const picked = CONFERENCES.reduce((sum, side) => sum + Object.values(state.picks[side]).filter(Boolean).length,
+      Number(Boolean(state.picks.superBowl)));
+    pickProgress.textContent = complete ? "Review bracket →" : `${picked} of ${IS_NBA ? 15 : 13} picks`;
+  }
+  pickProgress.title = editing && fieldReady ? "Open bracket"
+    : complete && !editing ? "Review your picks" : "Jump to next pick";
+}
+
 function initializePredictionActions() {
   initializeEditorTools();
+  elements.stepField.addEventListener("click", showField);
+  elements.editSeeds.addEventListener("click", showField);
+  elements.stepGames.addEventListener("click", () => {
+    if (!state.bracketBuilt) return buildBracket();
+    elements.fieldStep.hidden = true;
+    updatePickSteps();
+    elements.bracketSection.scrollIntoView({ block: "start" });
+  });
+  elements.stepReview.addEventListener("click", reviewPicks);
+  elements.pickProgress.addEventListener("click", goToNextPick);
   const share = createPredictionShareButton(() => state.leaderboardName, "picks", "classic", "Share bracket", {
     canShare: canShareEditorPrediction, onSettled: updateSaveState,
   });
@@ -759,7 +837,11 @@ function loadPredictionIntoEditor(scrollToPredictor = true, stored = state.saved
   }
 
   state.picks = stored?.picks ? clone(stored.picks) : createEmptyPicks();
+  const wasBuilt = state.bracketBuilt;
   state.bracketBuilt = Boolean(stored?.bracketBuilt);
+  if (elements.fieldStep && (!state.bracketBuilt || !wasBuilt || stored === state.savedPrediction)) {
+    elements.fieldStep.hidden = state.bracketBuilt;
+  }
   state.savedAt = stored?.savedAt || null;
 
   elements.predictor.classList.remove("hidden");
@@ -937,7 +1019,7 @@ function createTeamCombobox({
     anchor.closest(".conference-card")?.classList.add("has-open-seed");
     const { top, bottom } = anchor.getBoundingClientRect();
     const above = top - elements.editorTools.offsetHeight;
-    const below = window.innerHeight - bottom;
+    const below = pickerViewportBottom() - bottom;
     if (below < 300 && above > below) anchor.classList.add("opens-up");
     const space = anchor.classList.contains("opens-up") ? above : below;
     listbox.style.maxHeight = `${Math.max(120, Math.min(360, space - 16))}px`;
@@ -1002,6 +1084,11 @@ function seedDropAction(conference, from, to) {
   return () => handleDivisionWinnerChange(conference, division, wildCard);
 }
 
+function pickerViewportBottom() {
+  const nav = document.querySelector(".primary-nav");
+  return nav && getComputedStyle(nav).position === "fixed" ? nav.getBoundingClientRect().top : window.innerHeight;
+}
+
 let cancelSeedDrag = null;
 
 function enableSeedDrag(button, conference, index, selected) {
@@ -1036,6 +1123,7 @@ function enableSeedDrag(button, conference, index, selected) {
     const source = button.closest(".seed-row");
     const list = source.closest(".seed-list");
     const targets = new Map();
+    const viewportBottom = pickerViewportBottom();
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
     let preview, hint, target, frame, x, y;
@@ -1048,7 +1136,7 @@ function enableSeedDrag(button, conference, index, selected) {
     function draw() {
       frame = null;
       const top = elements.editorTools.offsetHeight + 48;
-      const bottom = window.innerHeight - 48;
+      const bottom = viewportBottom - 48;
       const bounds = list.getBoundingClientRect();
       const scroll = y < top && bounds.top < top ? -10 : y > bottom && bounds.bottom > bottom ? 10 : 0;
       if (scroll) {

@@ -115,6 +115,7 @@ function initializeEditorSession() {
     removeDraft();
   }
 
+  const intent = window.location?.hash;
   // A guest may have already started picking before signing in to save.
   if (keepEdits) {
     persistEditorDraft();
@@ -122,10 +123,14 @@ function initializeEditorSession() {
       try { guestStore.storage.removeItem(guestStore.key); } catch { /* tab storage is optional */ }
     }
   } else if (state.savedPrediction && !state.predictionLoadFailed &&
-      (state.predictionsLocked || !state.predictionWindow?.devNflUnlocked)) {
+      (state.predictionsLocked || !state.predictionWindow?.devNflUnlocked || intent === "#saved")) {
     loadPredictionIntoEditor(false);
   }
   updateSaveState();
+  if (intent === "#resume-draft" && pendingDraft) elements.resumeDraft.click();
+  if (intent === "#saved" || intent === "#resume-draft") {
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
 }
 
 function updateEditorTools(dirty) {
@@ -137,10 +142,10 @@ function updateEditorTools(dirty) {
   elements.discardDraft.classList.toggle("hidden", !pendingDraft);
   elements.loadSavedBracket.classList.toggle("hidden", !canLoad);
   elements.recoveryMessage.textContent = pendingDraft
-    ? "Resume your draft or start picking to replace it."
-    : "Your saved bracket stays on your account until you save changes.";
-  elements.editorTools.classList.toggle("hidden", state.predictionsLocked || (!editorHistory.length && !draftStatus));
-  elements.draftStatus.textContent = draftStatus || (state.savedPrediction && !dirty ? "Saved to your account" : "");
+    ? "Picking again replaces your draft."
+    : "You have a saved bracket.";
+  elements.draftStatus.textContent = state.predictionsLocked ? "" : draftStatus;
+  elements.undoPick.hidden = state.predictionsLocked || !editorHistory.length;
   const undoLabel = editorHistory.length ? `Undo ${editorHistory.at(-1).action}` : "Undo";
   elements.undoPick.title = undoLabel;
   elements.undoPick.setAttribute("aria-label", undoLabel);

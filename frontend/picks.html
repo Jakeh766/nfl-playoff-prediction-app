@@ -40,10 +40,14 @@
     <div id="site-dialogs"></div>
     <header id="site-header"></header>
     <main>
-      <section class="page-intro">
-        <p class="eyebrow">MY PICKS</p>
-        <h1>Call your road<br />to the championship.</h1>
-        <p>Set the field, pick every game, and save one prediction to your account.</p>
+      <section class="page-intro compact-page-intro picks-intro">
+        <h1>My NFL picks</h1>
+        <details class="play-guide seed-swap-help">
+          <summary>How to pick</summary>
+          <p>Pick each North, South, East, and West winner first. Rank those four teams as seeds 1–4, then choose three wild cards. The No. 1 seeds earn a first-round bye.</p>
+          <p>Drag a seed or use Alt + ↑ or ↓ to reorder. Select a team in each matchup to advance it.</p>
+          <p class="odds-status" id="odds-status">Teams are ordered by projected wins.</p>
+        </details>
       </section>
 
       <section class="predictor" id="predictor" aria-live="polite">
@@ -57,33 +61,34 @@
           <button type="button" class="button button-secondary" id="load-saved-bracket">Load saved bracket</button>
           <button type="button" class="button button-secondary" id="discard-draft">Discard draft</button>
         </div>
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">01 · SET THE FIELD</p>
-            <h2>Seed your playoff teams.</h2>
-            <p>Pick each North, South, East, and West winner first. Rank those four teams as seeds 1–4, then choose three wild cards. The No. 1 seeds earn a first-round bye. <strong class="seed-swap-help">Drag a seed number to reorder teams, or use Alt + Up or Down.</strong></p>
-            <p class="odds-status" id="odds-status" role="status">Teams are ordered by projected regular-season wins.</p>
+        <nav class="pick-steps" aria-label="Prediction steps">
+          <button type="button" id="step-field" aria-controls="field-step"><span>1</span>Teams</button>
+          <button type="button" id="step-games" aria-controls="bracket-section" disabled><span>2</span>Bracket</button>
+          <button type="button" id="step-review" aria-controls="review-step" disabled><span>3</span>Review &amp; save</button>
+        </nav>
+        <div class="editor-tools" id="editor-tools">
+          <button type="button" id="pick-progress"></button>
+          <div class="pick-status">
+            <span id="draft-status" role="status"></span>
+            <div class="save-state" id="save-state" role="status"><span class="save-dot" aria-hidden="true"></span><time>Not saved yet</time></div>
           </div>
-        </div>
-
-        <div class="editor-tools hidden" id="editor-tools">
-          <span id="draft-status" role="status"></span>
           <button class="button button-secondary" type="button" id="undo-pick" aria-label="Undo" aria-keyshortcuts="Control+z Meta+z">
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3"/></svg>
           </button>
         </div>
+        <section id="field-step" aria-label="Select teams">
         <div class="conference-grid">
           <section class="conference-card afc-card">
             <div class="conference-title">
               <span class="conference-icon"><img class="conference-logo" src="https://a.espncdn.com/i/teamlogos/nfl/500/afc.png" alt="AFC logo" width="64" height="64" /><span class="conference-logo-fallback">A</span></span>
-              <div><p>AMERICAN FOOTBALL CONFERENCE</p><h3>AFC Seeding</h3></div>
+              <h3>AFC</h3>
             </div>
             <div class="seed-list" id="afc-seeds"></div>
           </section>
           <section class="conference-card nfc-card">
             <div class="conference-title">
               <span class="conference-icon"><img class="conference-logo" src="https://a.espncdn.com/i/teamlogos/nfl/500/nfc.png" alt="NFC logo" width="64" height="64" /><span class="conference-logo-fallback">N</span></span>
-              <div><p>NATIONAL FOOTBALL CONFERENCE</p><h3>NFC Seeding</h3></div>
+              <h3>NFC</h3>
             </div>
             <div class="seed-list" id="nfc-seeds"></div>
           </section>
@@ -92,13 +97,14 @@
         <div class="field-actions">
           <p class="validation-message" id="seeding-message"></p>
           <button class="button button-secondary" id="randomize-bracket" type="button">Randomize seeds &amp; bracket</button>
-          <button class="button button-primary button-large" id="build-bracket" type="button">Build my playoff bracket</button>
+          <button class="button button-primary button-large" id="build-bracket" type="button">Build bracket</button>
         </div>
+        </section>
 
         <section class="bracket-section hidden" id="bracket-section">
           <div class="section-heading bracket-heading">
-            <div><p class="eyebrow">02 · PICK EVERY GAME</p><h2>Your playoff bracket.</h2><p>Click a team to advance it. Later rounds update automatically.</p></div>
-            <div class="save-state" id="save-state" role="status"><span class="save-dot" aria-hidden="true"></span><time>Not saved yet</time></div>
+            <h2>Playoff bracket</h2>
+            <button class="button button-secondary" id="edit-seeds" type="button">Edit teams</button>
           </div>
           <div class="bracket-shell">
             <div class="bracket-conference">
@@ -106,7 +112,7 @@
               <div class="rounds" id="afc-bracket"></div>
             </div>
             <section class="super-bowl-card">
-              <p class="card-kicker">THE BIG GAME</p><h3>Super Bowl</h3>
+              <h3>Super Bowl</h3>
               <p class="super-bowl-status" id="super-bowl-status" aria-live="polite"></p>
               <div id="super-bowl-game"></div>
               <div class="champion-display empty" id="champion-display">
@@ -127,7 +133,8 @@
               <div class="rounds" id="nfc-bracket"></div>
             </div>
           </div>
-          <div class="final-actions">
+          <div class="final-actions" id="review-step">
+            <strong id="review-summary"></strong>
             <div class="bracket-share-action" id="bracket-share-slot"><p class="bracket-share-help" id="bracket-share-help"></p></div>
             <button class="button button-primary button-large" id="save-prediction" type="button">Save prediction</button>
           </div>

@@ -18,7 +18,7 @@ implementation uses native ES modules loaded only when someone opens a card.
 | `group-navigation.js` | Membership count and Groups navigation | Main pages |
 | `group-actions.js` | Create/join group and private invitations | Home, Groups |
 | `groups.js` | Group directory, standings/history, commissioner settings and membership | Groups |
-| `prediction-window.js` | Lock state and season countdown | Home, My Picks |
+| `prediction-window.js` | Lock state, local deadline and lock timer | Home, My Picks |
 | `bracket.js` | NFL reseeding and NBA fixed bracket rules shared by editable/public brackets | Home, My Picks, Leaderboard, Groups |
 | `standings.js` | Shared ranking, sorting, score formatting and season status | Home, My Picks, Leaderboard, Groups |
 | `leaderboard-table.js` | Shared public/private standings table | Home, Leaderboard, Groups |
@@ -44,6 +44,12 @@ account if the submitted version has not changed. The editor keeps guest drafts
 in session storage and signed-in drafts in local storage. Starting new picks
 replaces the previous draft. Only an explicit save submits a prediction.
 
+The homepage previews three ranked players and up to three memberships for the
+selected sport. Its primary action opens a draft or saved bracket only when
+the player selects that action. A regular dev NFL visit still starts blank.
+
+My Picks uses Teams, Bracket and Review steps. The progress control jumps to
+the next open pick. Edit teams reopens seeding without rebuilding the bracket.
 Seed menus show only unranked teams. Ranking the third NFL division winner
 fills the remaining slot in the same edit. Once all four are ranked, tap two
 division winners to swap them. Drag a seed by its number or use Alt + Up/Down
