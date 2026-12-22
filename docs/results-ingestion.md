@@ -8,13 +8,12 @@ that item whenever it scores a prediction or builds a leaderboard; the bundled
 `season_results.json` is only a safe preseason fallback if the item does not yet
 exist or DynamoDB is temporarily unavailable.
 
-An EventBridge scheduled rule invokes the dedicated results-updater Lambda every
-Tuesday at 16:00 UTC (10:00 a.m. Central Standard Time). The updater exits before
-calling ESPN until December 1, 2026, the Tuesday after the final Week 12 game.
-It also exits after a Super Bowl champion is stored. The updater fetches ESPN's
-season scoreboard, accepts only events for which `status.type.completed` is
+EventBridge invokes the shared results worker every six hours at 04:00, 10:00,
+16:00 and 22:00 UTC. Official NFL ingestion starts December 1, 2026 and stops
+after a Super Bowl champion is stored. [Forecasts](forecasts.md) can run before
+that start date. The worker fetches the season scoreboard in monthly batches, accepts only events for which `status.type.completed` is
 exactly `true`, normalizes every team name, and merges those games into the
-stored item by ESPN event ID. On each active weekly run it also fetches ESPN's
+stored item by ESPN event ID. On each active run it also fetches ESPN's
 conference standings and reads the explicit NFL `clincher` marker. An `x`
 playoff-berth or `y` Wild Card clinch settles playoff-team points, a `z` division
 clinch settles both the playoff team and division winner, and `*` settles those
@@ -119,13 +118,10 @@ manual action. Do not edit `scoring_odds.json` as part of a results correction.
 
 Terraform adds one on-demand DynamoDB table with point-in-time recovery when
 stateful protection is enabled, one 256 MB Lambda, one execution role/policy,
-and one EventBridge scheduled rule/target. One scheduled update per week is
-about four Lambda invocations and DynamoDB writes per month during the scoring
-window. At this scale the incremental
-cost should normally round to $0 under the standard Lambda/EventBridge free
-tiers, with only negligible DynamoDB request/storage and CloudWatch Logs usage
-if account-wide free allowances are already exhausted. Always use the current
-AWS pricing pages for billing decisions.
+and one EventBridge scheduled rule/target. Four runs per day amount to up to 124 scheduled invocations per
+target per month before retries. Each league forecast adds a compressed
+snapshot in the same table. Hosting costs depend on runtime, request volume,
+storage and account allowances.
 
 The bootstrap deployment policy must be applied once before the first dev
 app-stack deployment because the dev GitHub Actions role needs permission for

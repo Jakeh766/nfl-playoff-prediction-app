@@ -192,7 +192,7 @@ variable "results_automation_start_at" {
 }
 
 variable "results_update_schedule" {
-  description = "EventBridge schedule expression for the NFL results updater."
+  description = "Refresh official results and league forecasts on the shared schedule."
   type        = string
-  default     = "cron(0 16 ? * TUE *)"
+  default     = "cron(0 4,10,16,22 * * ? *)"
 }

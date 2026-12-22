@@ -6,6 +6,7 @@ depends on the durable season-results document stored in DynamoDB.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
 import logging
@@ -27,11 +28,7 @@ EXPECTED_REGULAR_SEASON_GAMES = 272
 REGULAR_SEASON_GAMES_PER_TEAM = 17
 PROVIDER_NAME = "ESPN public site API"
 PROVIDER_BASE_URL = "https://site.api.espn.com/apis"
-SCOREBOARD_URL = (
-    PROVIDER_BASE_URL
-    + "/site/v2/sports/football/nfl/scoreboard"
-    + f"?dates={SEASON}0901-{SEASON + 1}0301&limit=500"
-)
+SCOREBOARD_URL = PROVIDER_BASE_URL + "/site/v2/sports/football/nfl/scoreboard"
 STANDINGS_URL = (
     "https://site.web.api.espn.com/apis/v2/sports/football/nfl/standings"
     + f"?season={SEASON}&seasontype=2&type=3&level=2&sort=playoffseed:asc"
@@ -162,7 +159,7 @@ def fetch_json(url: str) -> dict:
         url,
         headers={
             "Accept": "application/json",
-            "User-Agent": "PredictPlayoffsResults/1.0 (+https://predictplayoffs.com)",
+            "User-Agent": "PredictPlayoffsResults/1.0",
         },
     )
     with urlopen(request, timeout=15) as response:
@@ -172,6 +169,25 @@ def fetch_json(url: str) -> dict:
     if not isinstance(payload, dict):
         raise ProviderDataError("Provider response must be a JSON object")
     return payload
+
+
+def season_schedule(url, start_year, first_month, last_month, fetch):
+    """ESPN accepts YYYYMM, but rejects long date ranges. Keep downstream validation."""
+    months = [f"{start_year}{month:02}" for month in range(first_month, 13)]
+    months.extend(f"{start_year + 1}{month:02}" for month in range(1, last_month + 1))
+
+    def read(month):
+        events = fetch(f"{url}?dates={month}&limit=500").get("events")
+        if not isinstance(events, list) or len(events) >= 500:
+            raise ProviderDataError("Missing or truncated monthly schedule")
+        return events
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        return {"events": [event for events in pool.map(read, months) for event in events]}
+
+
+def nfl_schedule():
+    return season_schedule(SCOREBOARD_URL, SEASON, 9, 2, fetch_json)
 
 
 def _score(competitor: dict) -> int:
@@ -250,7 +266,7 @@ def parse_scoreboard(payload: dict, season: int = SEASON) -> tuple[dict, int, in
 
 
 def parse_standings(
-    payload: dict, season: int = SEASON, *, regular_season_final: bool = False
+    payload: dict, season: int = SEASON, *, regular_season_final: bool = False, qualification=None
 ) -> tuple[dict, dict, dict]:
     """Return only provider-confirmed, mathematically settled outcomes.
 
@@ -298,6 +314,8 @@ def parse_standings(
 
             clincher = str((stats.get("clincher") or {}).get("displayValue") or "").strip().lower()
             clinchers[conference][team] = clincher
+            if qualification is not None and clincher in {"e", "y"}:
+                qualification[team] = clincher
             record = []
             for name in ("wins", "losses", "ties"):
                 stat = stats.get(name)
@@ -645,10 +663,11 @@ def sync_results(current: dict, scoreboard: dict, standings: dict | None, now: s
         and regular_final >= regular_scheduled
     )
     if standings is not None:
+        merged["qualification"] = {}
         merge_settled_standings(
             merged,
             parse_standings(
-                standings, regular_season_final=regular_season_final
+                standings, regular_season_final=regular_season_final, qualification=merged["qualification"]
             ),
         )
     elif regular_season_final:
@@ -712,7 +731,7 @@ def apply_manual_override(current: dict, override: dict, reason: str, now: str) 
     return stored
 
 
-def handler(event, _context):
+def handler(event, _context, *, schedule=nfl_schedule):
     event = event if isinstance(event, dict) else {}
     now = utc_now()
     if is_scheduled_invocation(event) and not automation_has_started(now):
@@ -757,7 +776,7 @@ def handler(event, _context):
         LOGGER.warning("Manual NFL results overrides cleared")
     else:
         try:
-            scoreboard = fetch_json(SCOREBOARD_URL)
+            scoreboard = schedule()
             _games, _scheduled, _final = parse_scoreboard(scoreboard)
             standings = fetch_json(STANDINGS_URL)
             updated = sync_results(current or empty_results(), scoreboard, standings, now)

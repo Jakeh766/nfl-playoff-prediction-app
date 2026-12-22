@@ -1212,7 +1212,7 @@ resource "aws_lambda_function" "results_updater" {
 
 resource "aws_cloudwatch_event_rule" "results_update" {
   name                = "${local.resource_prefix}-results-update"
-  description         = "Refresh finalized NFL results for leaderboard scoring"
+  description         = "Refresh NFL and NBA results and forecasts"
   schedule_expression = var.results_update_schedule
 }
 

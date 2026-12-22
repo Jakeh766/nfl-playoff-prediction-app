@@ -1,0 +1,250 @@
+"""Build joint season outcomes in the scheduled worker. No player data or bets."""
+import logging
+import math
+import random
+import re
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+
+import nba_results_updater as nba
+import results_updater as nfl
+from forecast import frozen, pack, result_key
+
+SAMPLES = 3000
+FUTURES = "https://sports.core.api.espn.com/v2/sports/{}/leagues/{}/seasons/{}/futures?limit=100"
+
+
+def implied(value):
+    try:
+        line = float(value)
+    except (ValueError, TypeError):
+        return None
+    if not math.isfinite(line) or abs(line) < 100:
+        return None
+    return 100 / (100 + line) if line > 0 else -line / (100 - line)
+
+
+def home_probability(game):
+    for provider in game.get("odds") or []:
+        prices = []
+        for side in ("home", "away"):
+            value = provider.get("moneyline", {}).get(side, {}).get("close", {}).get("odds")
+            prices.append(implied(value or provider.get(side + "TeamOdds", {}).get("moneyLine")))
+        if all(prices):
+            return prices[0] / sum(prices)
+    return None
+
+
+def markets(payload, team_ids):
+    """Only mutually exclusive outright markets, never single-sided yes prices."""
+    for item in payload.get("items", []):
+        name = item.get("displayName", "")
+        if name in ("Super Bowl Winner", "NBA Championship Winner"):
+            category = "title"
+        elif name in ("AFC Champion", "NFC Champion", "Eastern Conference Winner", "Western Conference Winner"):
+            category = "conference"
+        elif re.fullmatch(r"[AN]FC (North|South|East|West) Division Winner", name):
+            category = "division"
+        else:
+            continue
+        for provider in item.get("futures", []):
+            prices = {}
+            books = provider.get("books", [])
+            for book in books:
+                ref = book.get("team", {}).get("$ref", "").split("?")[0]
+                team = team_ids.get(ref.split("/")[-1])
+                price = implied(book.get("value"))
+                if team and price:
+                    prices[team] = price
+            total = sum(prices.values())
+            if len(prices) == len(books) and len(prices) > 1 and 0.97 <= total <= 1.8:
+                yield category, {t: p / total for t, p in prices.items()}
+                break
+
+
+def schedule_inputs(events, sport):
+    config = frozen(sport)
+    normalize = nba.team_name if sport == "nba" else nfl.normalize_team
+    wins, played, ids, seen = Counter(), Counter(), {}, set()
+    remaining, post, play_in = [], {}, {}
+    for event in sorted(events, key=lambda e: e.get("date", "")):
+        season = event.get("season", {})
+        regular = season.get("type") == 2
+        if season.get("year") != config["season"] or season.get("type") not in (2, 3):
+            continue
+        if event["id"] in seen:
+            continue
+        seen.add(event["id"])
+        game = event["competitions"][0]
+        if sport == "nba" and (game.get("type", {}).get("abbreviation") == "CC" or
+                               "cup championship" in str(game.get("notes", "")).lower()):
+            continue  # The Cup final is an extra game outside the regular standings.
+        sides = {side["homeAway"]: side for side in game["competitors"]}
+        try:
+            home, away = [normalize(sides[s]["team"]["displayName"]) for s in ("home", "away")]
+        except (KeyError, ValueError):
+            if regular:
+                raise
+            continue  # Future playoff placeholders
+        for team, side in ((home, "home"), (away, "away")):
+            ids[str(sides[side]["team"]["id"])] = team
+        status = game["status"]["type"]
+        if status.get("completed"):
+            if sport == "nba" and not regular and game.get("type", {}).get("abbreviation") not in nba.ROUNDS:
+                if sides["home"].get("winner") or sides["away"].get("winner"):
+                    play_in[frozenset((home, away))] = home if sides["home"].get("winner") else away
+            if regular:
+                h, a = int(sides["home"]["score"]), int(sides["away"]["score"])
+                played.update((home, away))
+                wins[home] += (1 if h > a else .5 if h == a else 0)
+                wins[away] += (1 if a > h else .5 if h == a else 0)
+        elif regular:
+            remaining.append((home, away, home_probability(game)))
+        elif status.get("state") == "pre":
+            probability = home_probability(game)
+            if probability:
+                post.setdefault(frozenset((home, away)), (home, probability))
+    scheduled = played.copy()
+    for h, a, _ in remaining:
+        scheduled.update((h, a))
+    games = 82 if sport == "nba" else 17
+    if any(abs(scheduled[t] - games) > (2 if sport == "nba" else 0) for t in config["totals"]):
+        raise ValueError("Incomplete regular-season schedule")
+    return wins, played, remaining, post, play_in, ids
+
+
+def simulate(sport, results, inputs, count=SAMPLES):
+    wins, played, remaining, post, play_in, _ = inputs
+    basketball = sport == "nba"
+    totals = frozen(sport)["totals"]
+    conferences = nba.CONFIG["teams"] if basketball else {
+        c: [t for t, (conf, _) in nfl.TEAM_INFO.items() if c == conf] for c in ("AFC", "NFC")}
+    rng = random.Random(f"{sport}-{frozen(sport)['season']}")
+    # Shrink observed records toward preseason win rates to temper small samples.
+    games, prior = (82, 24) if basketball else (17, 6)
+    strength = {}
+    for team, total in totals.items():
+        rate = (wins[team] + prior * total / games) / (played[team] + prior)
+        strength[team] = rate / (1 - rate)
+
+    def chance(a, b, home=True):
+        adjusted = strength[a] * (1.22 if home else 1)
+        return adjusted / (adjusted + strength[b])
+
+    fixtures = [(a, b, p or chance(a, b)) for a, b, p in remaining]
+    known = results.get("roundWinners", {})
+    clinched = [set(known.get(k, [])) for k in ("wildCard", "divisional")]
+    clinched.extend([set(known.get("conferenceChampions", {}).values()), {known.get("superBowlChampion")}])
+    series = defaultdict(Counter)
+    for game in results.get("processedGames", {}).values():
+        if basketball and game.get("winner"):
+            series[frozenset(game["teams"])][game["winner"]] += 1
+
+    def play(a, b, stage):
+        if stage >= 0:
+            for team in (a, b):
+                if team in clinched[stage]:
+                    return team
+        pair = frozenset((a, b))
+        if stage < 0 and pair in play_in:
+            return play_in[pair]
+        line = post.get(pair)
+        target = 4 if basketball and stage >= 0 else 1
+        scores = series.get(pair, {})
+        x, y = scores.get(a, 0), scores.get(b, 0)
+        while max(x, y) < target:
+            if line:
+                p = line[1] if line[0] == a else 1 - line[1]
+                line = None  # A game line only applies to the next game of a series.
+            elif target == 4 and x + y in (2, 3, 5):
+                p = 1 - chance(b, a)
+            else:
+                p = chance(a, b, basketball or stage != 3)
+            if rng.random() < p:
+                x += 1
+            else:
+                y += 1
+        return a if x > y else b
+
+    markers = results.get("qualification", {})
+
+    def field(conf, ranked):
+        size = 8 if basketball else 7
+        locked = list(results.get("seeds", {}).get(conf, []))[:size]
+        locked.extend([""] * (size - len(locked)))
+        if all(locked):
+            return locked
+        if basketball:
+            a, b, c, d = results.get("playIn", {}).get(conf, ranked[6:10])
+            seven = locked[6] or play(a, b, -1)
+            loser = b if seven == a else a
+            if locked[7] and locked[7] == seven:
+                seven = b if seven == a else a
+            eight = locked[7] or play(loser, play(c, d, -1), -1)
+            if all(locked[:6]) and conf in results.get("playIn", {}):
+                return locked[:6] + [seven, eight]
+            order = ranked[:6] + [seven, eight] + ranked[6:]
+            groups = [(range(8), list(dict.fromkeys(order)))]
+        else:
+            ranked = [t for t in ranked if markers.get(t) != "e"]
+            divisions = dict(results.get("divisionWinners", {}).get(conf, {}))
+            for team in locked[:4] + ranked:
+                if team and markers.get(team) != "y" and team not in locked[4:]:
+                    divisions.setdefault(nfl.TEAM_INFO[team][1], team)
+            leaders = set(divisions.values())
+            groups = [(range(4), [t for t in ranked if t in leaders]),
+                      (range(4, 7), [t for t in ranked if t not in leaders])]
+        guaranteed = set(results.get("playoffTeams", {}).get(conf, []))
+        for slots, order in groups:
+            choices = [t for t in order if t not in locked]
+            n = sum(not locked[i] for i in slots)
+            selected = set(sorted(choices, key=lambda t: t not in guaranteed)[:n])
+            fill = iter(t for t in choices if t in selected)
+            for i in slots:
+                if not locked[i]:
+                    locked[i] = next(fill)
+        return locked
+
+    for _ in range(count):
+        final = wins.copy()
+        for a, b, p in fixtures:
+            final[a if rng.random() < p else b] += 1
+        outcome, finalists = [], []
+        for conf, teams in conferences.items():
+            ranked = sorted(teams, key=lambda t: (final[t], rng.random()), reverse=True)
+            seeds = field(conf, ranked)
+            pairs = [(0, 7), (3, 4), (1, 6), (2, 5)] if basketball else [(1, 6), (2, 5), (3, 4)]
+            first = [play(seeds[i], seeds[j], 0) for i, j in pairs]
+            if basketball:
+                pairs = [first[:2], first[2:]]
+            else:
+                ordered = sorted(first, key=seeds.index)
+                pairs = [[seeds[0], ordered[2]], ordered[:2]]
+            second = [play(*sorted(pair, key=seeds.index), 1) for pair in pairs]
+            winner = play(*sorted(second, key=seeds.index), 2)
+            finalists.append(winner)
+            outcome.extend(seeds + first + second + [winner])
+        if basketball:
+            finalists.sort(key=final.__getitem__, reverse=True)
+        yield outcome + [play(*finalists, 3)]
+
+
+def refresh(sport, schedule, table):
+    config = frozen(sport)
+    key = config["season"] + (100000 if sport == "nba" else 0)
+    results = table.get_item(Key={"season": key}, ConsistentRead=True).get("Item", {})
+    if results.get("roundWinners", {}).get("superBowlChampion"):
+        return
+    inputs = schedule_inputs(schedule()["events"], sport)
+    path = "basketball" if sport == "nba" else "football"
+    try:
+        data = nfl.fetch_json(FUTURES.format(path, sport, config["season"]))
+        outright = list(markets(data, inputs[-1]))
+    except Exception:
+        logging.warning("%s futures unavailable, using schedule only", sport)
+        outright = []
+    snapshot = pack(sport, simulate(sport, results, inputs), outright)
+    snapshot.update(season=key + 200000, settled=result_key(results),
+                    updatedAt=datetime.now(timezone.utc).isoformat(),
+                    lines=sum(bool(p) for _, _, p in inputs[2]) + len(inputs[3]))
+    table.put_item(Item=snapshot)

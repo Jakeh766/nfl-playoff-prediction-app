@@ -17,6 +17,7 @@ import time
 import uuid
 import zlib
 from decimal import Decimal, ROUND_HALF_UP
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
 from urllib.request import Request, urlopen
@@ -442,6 +443,7 @@ def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = 
         and item.get("profileKey", "").startswith("user#")
     }
     entries = []
+    forecast_picks = []
     predictions = (scan_all(predictions_table(), ConsistentRead=True) if member_ids is None else
                    batch_get(predictions_table(), "profileKey", [prediction_key(user) for user in member_ids]))
     for prediction in predictions:
@@ -460,6 +462,7 @@ def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = 
         scores = {mode: score_prediction(prediction, results, mode)
                   for mode in scoring_modes}
         score = scores[scoring_option]
+        forecast_picks.append(prediction)
         entries.append(
             {
                 "leaderboardName": profile["leaderboardName"],
@@ -473,6 +476,15 @@ def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = 
                 "total": score["total"],
             }
         )
+
+    forecast_info = None
+    if entries and not history and os.environ.get("RESULTS_TABLE"):
+        try:
+            import forecast
+            forecast_info = forecast.attach(results_table(), SPORT.get(), results, entries, forecast_picks,
+                                            exact_seed_values(), first_round_games(), member_ids is not None)
+        except Exception as error:
+            print(json.dumps({"type": "forecast_unavailable", "reason": type(error).__name__}))
 
     entries.sort(
         key=lambda entry: (
@@ -496,6 +508,7 @@ def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = 
         "updatedAt": results.get("updatedAt"),
         "maximum": maximum_score() if scoring_option == "classic" else None,
         "classicMaximum": maximum_score(),
+        **({"forecast": forecast_info} if forecast_info else {}),
         "entries": entries,
         "scoringOption": scoring_option,
     }
@@ -863,14 +876,18 @@ def score_prediction(prediction: dict, results: dict | None = None, scoring_opti
     }
 
 
+@lru_cache(maxsize=1)
+def frozen_nfl_odds():
+    return json.loads(Path(__file__).with_name("scoring_odds.json").read_text(encoding="utf-8"))
+
+
 def score_vegas_prediction(prediction: dict, results: dict) -> dict:
     """Weight each correct pick by its team's frozen preseason win total."""
     classic = score_prediction(prediction, results)
     if SPORT.get() == "nba":
         snapshot = NBA
     else:
-        with Path(__file__).with_name("scoring_odds.json").open(encoding="utf-8") as file:
-            snapshot = json.load(file)
+        snapshot = frozen_nfl_odds()
     if snapshot["season"] != results.get("season"):
         raise ValueError("Upset Edge scoring needs a market snapshot for this season")
     totals = snapshot["totals"]

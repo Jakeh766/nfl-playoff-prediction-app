@@ -157,15 +157,14 @@ class ResultsUpdaterTests(unittest.TestCase):
         table = FakeTable()
         with mock.patch.object(updater, "utc_now", return_value="2026-11-24T16:00:00Z"), \
              mock.patch.object(
-                 updater, "fetch_json", side_effect=[scoreboard(), standings()]
+                 updater, "fetch_json", side_effect=lambda url: standings() if url == updater.STANDINGS_URL else scoreboard()
              ) as fetch, \
              mock.patch.object(updater, "results_table", return_value=table):
             response = updater.handler({}, None)
         self.assertNotIn("skipped", response)
-        self.assertEqual(
-            fetch.call_args_list,
-            [mock.call(updater.SCOREBOARD_URL), mock.call(updater.STANDINGS_URL)],
-        )
+        self.assertEqual(fetch.call_count, 7)
+        fetch.assert_any_call(f"{updater.SCOREBOARD_URL}?dates=202609&limit=500")
+        fetch.assert_called_with(updater.STANDINGS_URL)
         self.assertEqual(len(table.puts), 1)
 
     def test_scheduled_sync_stops_polling_after_super_bowl_is_final(self):
