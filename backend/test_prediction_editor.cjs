@@ -94,7 +94,7 @@ function seededEditor(nba = false) {
   return app;
 }
 
-test("ranking a third NFL winner fills only the remaining slot and undoes both picks together", () => {
+test("the last NFL winner requires an explicit pick and undoes separately", () => {
   for (let vacant = 0; vacant < 4; vacant++) {
     const { sandbox, state, elements } = seededEditor();
     elements.undoPick = control();
@@ -105,7 +105,12 @@ test("ranking a third NFL winner fills only the remaining slot and undoes both p
     state.seeds.AFC[third] = "";
     const before = [...state.seeds.AFC];
     sandbox.handleSeedChange("AFC", third, expected[third]);
+    assert.equal(state.seeds.AFC[vacant], "");
+    sandbox.handleSeedChange("AFC", vacant, expected[vacant]);
     assert.deepEqual(state.seeds.AFC, expected);
+    sandbox.undoEditorChange();
+    assert.equal(state.seeds.AFC[vacant], "");
+    assert.equal(state.seeds.AFC[third], expected[third]);
     sandbox.undoEditorChange();
     assert.deepEqual(state.seeds.AFC, before);
   }

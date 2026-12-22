@@ -139,7 +139,7 @@ async function checkSeedDragging(page, sport) {
       const drawImage = CanvasRenderingContext2D.prototype.drawImage;
       CanvasRenderingContext2D.prototype.drawImage = function (...args) {
         if (this.canvas.width === 2400 && this.canvas.height === 1260) {
-          (this.canvas.bracketLogos || (this.canvas.bracketLogos = [])).push({ src: args[0].src, x: args[1], y: args[2], width: args[3], height: args[4] });
+          (this.canvas.bracketLogos || (this.canvas.bracketLogos = [])).push({ src: args[0].src || "", x: args[1], y: args[2], width: args[3], height: args[4] });
         }
         return drawImage.apply(this, args);
       };
@@ -253,7 +253,11 @@ async function checkSeedDragging(page, sport) {
       assert.deepEqual((await choices.evaluateAll(nodes => nodes.map(n => n.dataset.team))).sort(), remaining.sort());
       await choices.first().click();
     }
+    assert.equal(await guest.page.evaluate(() => state.seeds.AFC.filter(Boolean).length), 3);
+    await guest.page.getByRole("button", { name: /Pick .* for AFC seed 2/ }).click();
     assert.equal(await guest.page.evaluate(() => state.seeds.AFC.filter(Boolean).length), 4);
+    await guest.page.locator("#undo-pick").click();
+    assert.equal(await guest.page.evaluate(() => state.seeds.AFC.filter(Boolean).length), 3);
     await guest.page.locator("#undo-pick").click();
     assert.deepEqual(await guest.page.evaluate(() => state.seeds.AFC.map(Boolean)), [true,false,false,true,false,false,false]);
     await guest.page.reload({ waitUntil: "networkidle" });
@@ -289,7 +293,10 @@ async function checkSeedDragging(page, sport) {
           for (const division of ["North", "South", "East", "West"]) await choose(`[data-division="${division}"]`);
         }
         for (let seed = 0; seed < (sport === "nba" ? 8 : 7); seed++) {
-          if (sport === "nfl" && seed === 3) continue;
+          if (sport === "nfl" && seed === 3) {
+            await container.locator(".seed-confirm button").click();
+            continue;
+          }
           await choose(`[data-seed-index="${seed}"]`);
         }
       }
@@ -408,6 +415,8 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await page.locator('.prediction-share-dialog [role="status"]').evaluate(node => node.getBoundingClientRect().height), 0);
       assert.doesNotMatch(await page.locator(".prediction-share-dialog").textContent(), /Your full saved bracket|Private group details are excluded|Ready to share your bracket image/);
       assert.equal(await page.evaluate(() => window.shareCalls), 0, "expired activation waits for a fresh click");
+      await page.locator('.share-themes [data-theme="light"]').click();
+      await page.locator("[data-share-download]:enabled").waitFor();
       const paths = await page.locator(".prediction-share-preview img").evaluate(node => node.bracketPaths);
       assert.equal(paths.length, 14, "every advancement has a connector");
       const centers = new Set([224, 312, 400, 488, 268, 444, 356]);
@@ -447,6 +456,11 @@ async function checkSeedDragging(page, sport) {
       await page.screenshot({ path: path.join(output, `social-share-${sport}-desktop.png`), fullPage: true });
       await page.screenshot({ path: path.join(output, `social-share-${sport}-desktop-viewport.png`) });
       await page.locator(".prediction-share-preview img").screenshot({ path: path.join(output, `social-share-${sport}-card.png`) });
+      await page.locator('.share-themes [data-theme="dark"]').click();
+      await page.locator("[data-share-download]:enabled").waitFor();
+      await page.locator(".prediction-share-preview img").screenshot({ path: path.join(output, `social-share-${sport}-dark.png`) });
+      assert.ok(await page.locator(".prediction-share-preview img").evaluate(node =>
+        node.bracketLabels.some(label => label.color === "#ffbf42")));
       const downloading = page.waitForEvent("download");
       await page.locator("[data-share-download]").click();
       const download = await downloading;
@@ -570,8 +584,12 @@ async function checkSeedDragging(page, sport) {
       const callsBeforeAutoShare = await page.evaluate(() => window.shareCalls);
       await page.evaluate(() => { window.failImageEncode = false; window.nativeActivation = true; });
       await shareBracket.click();
+      await page.locator("[data-share-native]:enabled").waitFor();
+      assert.equal(await page.evaluate(() => window.shareCalls), callsBeforeAutoShare);
+      assert.equal(await page.locator('.share-themes [aria-pressed=true]').textContent(), "Dark");
+      await page.locator("[data-share-native]").click();
       await page.waitForFunction(count => window.shareCalls > count && window.sharedPayload, callsBeforeAutoShare);
-      assert.equal(await page.evaluate(() => window.shareCalls), callsBeforeAutoShare + 1, "active gesture opens native sharing automatically once");
+      assert.equal(await page.evaluate(() => window.shareCalls), callsBeforeAutoShare + 1, "explicit gesture shares the chosen image once");
       await page.getByRole("button", { name: "Close sharing" }).click();
       await page.evaluate(() => { window.nativeActivation = false; });
     }
@@ -721,7 +739,7 @@ async function checkSeedDragging(page, sport) {
       await target.context.close();
     }
     assert.deepEqual(errors, []);
-    console.log("Browser checks passed: existing pages, persistence/lock/deletion, public scoring, NFL/NBA real opaque PNGs under 1 MB, safe filename/MIME/signature, prepared-file native sharing, automatic/expired activation, cancellation/error/retry, pending-share guard, generation/download failures, fallback and privacy. Chromium mobile/desktop capability simulations passed; physical social-app handoff is not tested.");
+    console.log("Browser checks passed: existing pages, persistence/lock/deletion, public scoring, NFL/NBA real opaque PNGs under 1 MB, safe filename/MIME/signature, prepared-file native sharing, explicit theme selection, cancellation/error/retry, pending-share guard, generation/download failures, fallback and privacy. Chromium mobile/desktop capability simulations passed; physical social-app handoff is not tested.");
   } finally {
     await browser.close();
     server.close();

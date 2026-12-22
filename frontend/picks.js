@@ -228,12 +228,6 @@ function handleSeedChange(conference, index, team) {
   rememberEditor(swap ? `${team} and ${swap} swap` : `${team} at seed #${index + 1}`);
   if (previousIndex >= 0) seeds[previousIndex] = seeds[index];
   seeds[index] = team;
-  if (!IS_NBA && index < 4) {
-    const ranked = seeds.slice(0, 4);
-    if (ranked.filter(Boolean).length === 3) {
-      seeds[ranked.indexOf("")] = Object.values(state.divisionWinners[conference]).find(name => !ranked.includes(name));
-    }
-  }
   refreshAfterSeeding(conference);
 }
 
@@ -1233,6 +1227,22 @@ function appendSeedRow({ conference, container, index, selected, groups, disable
   const available = groups.map(group => ({
     ...group, teams: group.teams.filter(team => !state.seeds[conference].includes(team)),
   }));
+  const remaining = available.flatMap(group => group.teams);
+  if (!selected && !disabled && remaining.length === 1) {
+    const [team] = remaining;
+    row.classList.add("seed-confirm");
+    row.querySelector(".seed-team-name").textContent = `Pick ${team}`;
+    row.querySelector(".seed-logo-slot").append(createTeamLogo(team, "seed-team-logo"));
+    row.querySelector(".seed-chevron").remove();
+    button.id = `seed-${conference.toLowerCase()}-${index}-button`;
+    button.setAttribute("aria-label", `Pick ${team} for ${conference} seed ${index + 1}`);
+    button.addEventListener("click", () => {
+      handleSeedChange(conference, index, team);
+      document.getElementById(button.id)?.focus();
+    });
+    container.append(row);
+    return;
+  }
   if (selected && !available.some(group => group.teams.length)) {
     // Fully ranked NFL winners have no replacements. Allow two taps to swap.
     row.querySelector(".seed-chevron").remove();

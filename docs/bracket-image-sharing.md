@@ -19,9 +19,8 @@ model, filename, payload, or analytics.
 
 Native sharing requires both `navigator.share` and a successful
 `navigator.canShare({files: [preparedFile]})` check. A share call also requires
-transient user activation. The flow opens the OS sheet automatically if activation
-is still present after generation; otherwise **Share bracket image** gives it a
-fresh tap. No rendering/network await intervenes between that tap and the call.
+transient user activation. Choose Light or Dark in the preview, then tap **Share
+bracket image** to open the OS sheet. No rendering/network await intervenes between that tap and the call.
 Capabilities are rechecked each time, and concurrent native calls are prevented.
 These requirements come from the [Web Share specification](https://www.w3.org/TR/web-share/).
 
@@ -48,7 +47,7 @@ These are expected capability-based paths, not guarantees about an installed app
 
 | Browser/device | Expected path |
 | --- | --- |
-| iPhone Safari | Native PNG share sheet when the file check succeeds; fresh tap if generation outlasts activation. PNG download/preview saving remains available. |
+| iPhone Safari | Native PNG share sheet when the file check succeeds; explicit tap after theme selection. PNG download/preview saving remains available. |
 | Android Chrome | Same prepared PNG through Android sharing when supported; download and manual upload otherwise. |
 | Desktop Chrome/Edge | Native sharing only if that browser/OS supports this file; download otherwise. |
 | Desktop Safari | Same capability checks; native macOS sheet or download. |

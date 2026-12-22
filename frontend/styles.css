@@ -4389,3 +4389,11 @@ body .super-bowl-card { box-shadow: none; }
   body :is(.leaderboard-scoring-option,.leaderboard-view-tab).active { background: #30557d; color: white; }
   .playoff-art { --blue: #448cdc; --ink: #20334a; }
 }
+
+.seed-row.seed-confirm { border-style: dashed; }
+.seed-confirm .seed-team-name { grid-column: 3 / -1; }
+
+.share-themes { display: flex; margin: 12px 0; width: fit-content; padding: 3px; border: 1px solid #8294a9; border-radius: 8px; }
+.share-themes button { font: inherit; font-weight: 700; padding: 7px 20px; background: transparent; color: inherit; border: none; border-radius: 5px; cursor: pointer; }
+.share-themes [aria-pressed="true"] { background: #1859a9; color: white; }
+.prediction-share-dialog .prediction-share-preview { margin-block: 10px; aspect-ratio: 1200 / 630; }

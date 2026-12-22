@@ -50,8 +50,8 @@ the player selects that action. A regular dev NFL visit still starts blank.
 
 My Picks uses Teams, Bracket and Review steps. The progress control jumps to
 the next open pick. Edit teams reopens seeding without rebuilding the bracket.
-Seed menus show only unranked teams. Ranking the third NFL division winner
-fills the remaining slot in the same edit. Once all four are ranked, tap two
+Seed menus show only unranked teams. The last NFL division winner needs
+one tap to confirm and has its own undo step. Once all four are ranked, tap two
 division winners to swap them. Drag a seed by its number or use Alt + Up/Down
 on a focused seed to reorder teams. A drop swaps
 two teams or moves one into an empty seed. NFL division winners and wild cards
@@ -96,10 +96,9 @@ image file via Web Share. When file sharing is unavailable, the dialog offers
 the image download for attachment to a message or post. Sharing never creates,
 copies, or sends a public bracket URL. Image generation failures prompt a retry;
 native-share failures retain the download action. Cancellation leaves the preview
-open without a success event. The ready dialog shows only the preview and image
-actions, with a short manual-upload fallback hint. The preview displays the exact
-PNG bytes and supports browser save menus; native sharing starts automatically
-when user activation remains valid, or from a fresh image-share tap otherwise.
+open without a success event. The preview displays the exact PNG bytes and supports browser save menus.
+Choose Light or Dark before sharing or downloading. The dialog remembers this
+choice locally and reuses decoded logos when switching themes.
 See [bracket image sharing](bracket-image-sharing.md) for compatibility review
 and the boundary between automated simulations and physical-device testing.
 Existing anonymous read-only brackets on the
