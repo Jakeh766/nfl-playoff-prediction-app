@@ -34,16 +34,17 @@ async function checkSeedDragging(page, sport) {
     const box = await locator.boundingBox();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }
-  await first.evaluate(row => row.scrollIntoView({ behavior: "instant", block: "center" }));
-  const start = await center(first);
-  const end = await center(rows.nth(1));
-  const otherSide = await center(page.locator("#nfc-seeds .seed-row").first());
   for (const cancel of ["escape", "outside", ""]) {
+    // The preceding dropdown and cancelled drags can change the scroll position.
+    await first.evaluate(row => row.scrollIntoView({ behavior: "instant", block: "center" }));
+    await first.scrollIntoViewIfNeeded();
+    const start = await center(first);
+    const target = await center(cancel === "outside" ? page.locator("#nfc-seeds .seed-row").first() : rows.nth(1));
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    const target = cancel === "outside" ? otherSide : end;
     await page.mouse.move(target.x, target.y, { steps: 6 });
     await page.locator(".seed-drag-preview").waitFor();
+    if (!cancel) await page.locator("#afc-seeds .seed-drop-target [data-seed-index='1']").waitFor();
     if (cancel === "escape") await page.keyboard.press("Escape");
     await page.mouse.up();
     assert.equal(await page.locator(".seed-drag-preview, .seed-drop-allowed, .seed-drop-target").count(), 0);
