@@ -66,23 +66,17 @@
           </div>
           <p class="leaderboard-status" id="leaderboard-status" role="status">Loading leaderboard…</p>
           <div class="leaderboard-table-shell hidden" id="leaderboard-table-shell" role="region" aria-label="Public leaderboard table" tabindex="0">
-            <details class="forecast-info">
-                <summary>Projections unavailable</summary>
-                <p>Projected points are the average final score across simulated seasons, including points already earned. The ceiling counts picks still open under official results. Some combinations may be impossible. Only official points determine rank.</p>
-                <p data-forecast-source></p>
-              </details>
-              <table class="leaderboard-table forecast-table">
+            <table class="leaderboard-table forecast-table">
               <thead><tr>
-                <th scope="col" data-sort-key="rank" aria-sort="ascending"><button class="leaderboard-sort-button" type="button" data-sort-key="rank" data-sort-label="Rank" aria-label="Sort by rank, descending"><span>Rank</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
+                <th scope="col" data-sort-key="rank" aria-sort="ascending"><button class="leaderboard-sort-button" type="button" data-sort-key="rank" data-sort-label="Rank"><span class="forecast-full">Rank</span><span class="forecast-short">#</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
                 <th scope="col" class="leaderboard-player-heading">Player</th>
-                <th scope="col" class="leaderboard-champion-heading" aria-label="Super Bowl pick"></th>
-                <th scope="col" data-sort-key="field" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="field" data-sort-label="Field and seeding" aria-label="Sort by field and seeding, descending"><span>Field + seeding</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
-                <th scope="col" data-sort-key="playoffs" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="playoffs" data-sort-label="Playoffs" aria-label="Sort by playoffs, descending"><span>Playoffs</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
-                <th scope="col" data-sort-key="total" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="total" data-sort-label="Classic total" aria-label="Sort by Classic total, descending"><span class="forecast-full" data-score-label>Classic total</span><span class="forecast-short">Total</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
+                <th scope="col" class="leaderboard-champion-heading">Champion</th>
+                <th scope="col" data-sort-key="total" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="total" data-sort-label="Points"><span>Points</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
                 <th scope="col" data-sort-key="projected" aria-sort="none">
-                  <button class="leaderboard-sort-button" type="button" data-sort-key="projected" data-sort-label="Projected">
-                    <span class="forecast-full">Projected</span><span class="forecast-short">Proj.</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span>
-                  </button>
+                  <div class="forecast-heading">
+                    <button class="leaderboard-sort-button" type="button" data-sort-key="projected" data-sort-label="Projected"><span class="forecast-full">Projected</span><span class="forecast-short">Proj.</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button>
+                    <button class="forecast-info-button" type="button" aria-label="About projected points" popovertarget="projected-help"><span aria-hidden="true">i</span></button>
+                  </div>
                 </th>
               </tr></thead>
               <tbody id="leaderboard-body"></tbody>

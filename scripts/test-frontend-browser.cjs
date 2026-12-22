@@ -643,10 +643,35 @@ async function checkSeedDragging(page, sport) {
       await home.locator("#home-memberships a").click();
       await home.locator('button[data-sort-key="winProbability"]').click();
       assert.equal(await home.locator(".group-win").textContent(), "100%");
-      assert.match(await home.locator(".forecast-info summary").textContent(), /Model only/);
+      assert.equal(await home.locator(".forecast-table thead th").count(), 6);
+      assert.equal(await home.locator(".leaderboard-champion-heading").isVisible(), false);
+      assert.equal(await home.locator(".forecast-help:visible").count(), 0);
+      await home.getByRole("button", { name: "About group win probability" }).click();
+      const winHelp = home.locator("#winProbability-help");
+      assert.equal(await winHelp.isVisible(), true);
+      assert.match(await winHelp.textContent(), /split credit for ties/);
+      assert.match(await winHelp.textContent(), /preseason estimates only/);
+      assert.equal(await home.locator('th[data-sort-key="winProbability"]').getAttribute("aria-sort"), "descending");
+      await home.screenshot({ path: path.join(output, `standings-win-${sport}.png`) });
+      await home.keyboard.press("Escape");
+      assert.equal(await winHelp.isVisible(), false);
       await home.locator("#group-leaderboard-table-shell .score-detail-toggle").click();
       await home.screenshot({ path: path.join(output, `site-group-${sport}.png`) });
-      assert.equal(await home.locator("#group-leaderboard-table-shell").evaluate(node => node.scrollWidth <= node.clientWidth), true);
+      for (const width of [320, 768, 1280, 390]) {
+        await home.setViewportSize({ width, height: 844 });
+        assert.equal(await home.locator("#group-leaderboard-table-shell").evaluate(el => el.scrollWidth <= el.clientWidth), true,
+          `group standings fit at ${width}px`);
+      }
+      await home.getByRole("button", { name: "About projected points" }).click();
+      await home.locator("#projected-help a").click();
+      await home.locator("#projections[open]").waitFor();
+      await home.waitForFunction(() => {
+        const top = document.getElementById("projections").getBoundingClientRect().top;
+        return top >= 0 && top < window.innerHeight / 2;
+      });
+      assert.equal(await home.evaluate(() => SPORT), sport);
+      assert.match(await home.locator("#projection-format").textContent(), sport === "nba" ? /Play-In/ : /Wild Card/);
+      await home.screenshot({ path: path.join(output, `standings-guide-${sport}.png`) });
     }
     await returning.context.close();
     const owner = await boot(true, false);
@@ -675,11 +700,21 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await owner.page.locator(".leaderboard-row.is-me").count(), 1);
       await owner.page.locator('button[data-sort-key="projected"]').click();
       assert.equal(await owner.page.locator(".projected-score").textContent(), "217.3");
-      assert.match(await owner.page.locator(".forecast-info summary").textContent(), /Odds \+ model/);
+      assert.equal(await owner.page.locator(".forecast-table thead th").count(), 5);
+      assert.equal(await owner.page.locator('button[data-sort-key="total"]').textContent(), "Points");
+      assert.equal(await owner.page.locator(".group-win").count(), 0);
+      const helpButton = owner.page.getByRole("button", { name: "About projected points" });
+      await helpButton.press("Enter");
+      assert.equal(await owner.page.locator("#projected-help").isVisible(), true);
+      assert.match(await owner.page.locator("#projected-help").textContent(), /Updated .*ESPN odds/);
+      assert.equal(await owner.page.locator('th[data-sort-key="projected"]').getAttribute("aria-sort"), "descending");
+      await owner.page.screenshot({ path: path.join(output, `standings-info-${sport}.png`) });
+      await owner.page.keyboard.press("Escape");
       await owner.page.locator(".score-detail-toggle").click();
       assert.match(await owner.page.locator(".score-detail").textContent(), /Ceiling 258/);
       assert.match(await owner.page.locator(".score-detail").textContent(), /Field .*100.*Playoffs 72/);
       await owner.page.locator("#upset-leaderboard-mode").click();
+      await owner.page.locator("#leaderboard-table-shell").screenshot({ path: path.join(output, `standings-public-${sport}.png`) });
       assert.equal(await owner.page.locator(".projected-score").textContent(), "230.2");
       await owner.page.locator(".leaderboard-player-button").click();
       await owner.page.getByRole("button", { name: "Share my results", exact: true }).click();
@@ -749,7 +784,7 @@ async function checkSeedDragging(page, sport) {
       await target.context.close();
     }
     assert.deepEqual(errors, []);
-    console.log("Browser checks passed: existing pages, persistence/lock/deletion, public scoring, NFL/NBA real opaque PNGs under 1 MB, safe filename/MIME/signature, prepared-file native sharing, explicit theme selection, cancellation/error/retry, pending-share guard, generation/download failures, fallback and privacy. Chromium mobile/desktop capability simulations passed; physical social-app handoff is not tested.");
+    console.log("Browser checks passed: standings help, responsive scores, league-specific scoring guide, existing pages, persistence/lock/deletion, public scoring, NFL/NBA real opaque PNGs under 1 MB, safe filename/MIME/signature, prepared-file native sharing, explicit theme selection, cancellation/error/retry, pending-share guard, generation/download failures, fallback and privacy. Chromium mobile/desktop capability simulations passed; physical social-app handoff is not tested.");
   } finally {
     await browser.close();
     server.close();

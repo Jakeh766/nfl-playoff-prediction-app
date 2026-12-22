@@ -142,7 +142,9 @@ test('shared renderer does not open a bracket for missing predictions', () => {
   assert.equal(button.attributes['aria-label'], undefined);
   assert.equal(row.dataset.hasPrediction, 'false');
   assert.equal(row.events.click, undefined);
-  assert.equal(row.children[5].textContent, '—');
+  assert.equal(row.children.length, 5);
+  assert.equal(row.children[3].textContent, '—');
+  assert.equal(row.children[4].textContent, '—');
 });
 
 test('rendered primary navigation keeps the requested order, names, active page and sport scope', () => {

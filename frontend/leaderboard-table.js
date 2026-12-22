@@ -47,23 +47,45 @@ function highlightLeaderboardPlayer() {
 }
 
 function showForecastInfo(body, forecast) {
-  const details = body.closest?.(".leaderboard-table-shell")?.querySelector?.(".forecast-info");
-  if (!details) return;
-  const summary = details.querySelector("summary");
-  const source = details.querySelector("[data-forecast-source]");
-  summary.textContent = forecast?.final ? "Final results" : "Projections unavailable";
-  source.textContent = forecast?.final ? "All outcomes are settled." : "Waiting for a current forecast.";
-  if (!forecast?.updatedAt) return;
-  const stamp = new Date(forecast.updatedAt).toLocaleString(undefined,
+  const shell = body.closest?.(".leaderboard-table-shell");
+  if (!shell) return;
+  const updated = forecast?.updatedAt && new Date(forecast.updatedAt);
+  const stamp = updated && updated.toLocaleString(undefined,
     { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-  const market = forecast.lines || forecast.markets;
-  summary.textContent = `${market ? "Odds + model" : "Model only"} · Updated ${stamp}`;
-  source.textContent = `${Number(forecast.count).toLocaleString()} simulations using records, schedules and preseason ratings. ` +
-    (market ? `ESPN supplied ${forecast.lines} game lines and ${forecast.markets} futures markets. Other outcomes are modeled.`
-      : "Current odds were unavailable. All remaining outcomes are modeled.");
+  const status = forecast?.final ? "Final results" : stamp ? `Updated ${stamp}` : "Waiting for a current forecast";
+  const hasOdds = forecast?.lines || forecast?.markets;
+  const count = Number(forecast?.count || 3000).toLocaleString();
+  for (const button of shell.querySelectorAll(".forecast-info-button")) {
+    const id = button.getAttribute("popovertarget");
+    const win = id === "winProbability-help";
+    let panel = shell.querySelector(`#${id}`);
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = id;
+      panel.className = "forecast-help";
+      panel.setAttribute("popover", "auto");
+      panel.setAttribute("role", "region");
+      panel.setAttribute("aria-labelledby", `${id}-title`);
+      panel.innerHTML = `
+        <strong id="${id}-title">${win ? "Group win chance" : "Projected points"}</strong>
+        <p></p>
+        <small></small>
+        <a href="${routeHref("/scoring")}#projections">How projections work</a>`;
+      shell.appendChild(panel);
+    }
+    const explanation = win
+      ? "Your chance of finishing first among the submitted brackets in this group. We score everyone in the same simulated seasons and split credit for ties."
+      : `Your average final score across ${count} simulated seasons, including points already earned. Only earned points count toward your rank.`;
+    panel.querySelector("p").textContent = forecast?.final
+      ? (win ? "Winners share the final win percentage equally." : "The season is over. Projected points now match your final score.")
+      : explanation;
+    panel.querySelector("small").textContent = stamp && !forecast.final
+      ? `${status} · ${hasOdds ? "ESPN odds and team records" : "Team records and preseason estimates only"}`
+      : status;
+  }
 }
 
-function addScoreBreakdown(total, row, entry, field, playoffs, score) {
+function addScoreBreakdown(total, row, entry, score, decimals) {
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "score-detail-toggle";
@@ -81,10 +103,22 @@ function addScoreBreakdown(total, row, entry, field, playoffs, score) {
     detail.className = "score-detail";
     const cell = document.createElement("td");
     cell.colSpan = row.children.length;
-    cell.textContent = `Field + seeding ${field}  ·  Playoffs ${playoffs}`;
-    if (score.projected != null) {
-      cell.textContent += `  ·  Projected ${formatLeaderboardScore(score.projected, 1)}  ·  Ceiling ${score.ceiling}`;
+    const stats = document.createElement("div");
+    stats.className = "score-detail-stats";
+    for (const [label, value, precision] of [
+      ["Field + seeding", score.regularSeason, decimals],
+      ["Playoffs", score.playoffs, decimals],
+      ["Ceiling", score.ceiling, decimals],
+    ]) {
+      if (value == null) continue;
+      const stat = document.createElement("span");
+      stat.textContent = label + " ";
+      const points = document.createElement("strong");
+      points.textContent = formatLeaderboardScore(value, precision);
+      stat.appendChild(points);
+      stats.appendChild(stat);
     }
+    cell.appendChild(stats);
     detail.append(cell);
     row.after(detail);
     toggle.setAttribute("aria-expanded", "true");
@@ -141,21 +175,17 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
 
     const score = leaderboardScore(entry, mode);
     const decimals = mode === "vegas" ? 2 : 0;
-    const regularSeason = document.createElement("td");
-    regularSeason.textContent = formatLeaderboardScore(score.regularSeason, decimals);
-    const playoffs = document.createElement("td");
-    playoffs.textContent = formatLeaderboardScore(score.playoffs, decimals);
     const total = document.createElement("td");
     total.className = "leaderboard-total";
     total.textContent = formatLeaderboardScore(score.total, decimals);
     if (body.id === "leaderboard-body" && limit) {
       row.append(rank, player, total);
     } else {
-      if (hasPrediction && score.total != null) addScoreBreakdown(total, row, entry, regularSeason.textContent, playoffs.textContent, score);
+      if (hasPrediction && score.total != null) addScoreBreakdown(total, row, entry, score, decimals);
       const projection = document.createElement("td");
       projection.className = "projected-score";
       projection.textContent = formatLeaderboardScore(score.projected, 1);
-      row.append(rank, player, createLeaderboardChampionCell(entry), regularSeason, playoffs, total, projection);
+      row.append(rank, player, createLeaderboardChampionCell(entry), total, projection);
       if (group) {
         const win = document.createElement("td");
         win.className = "group-win";
@@ -167,16 +197,6 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
     }
     body.appendChild(row);
   });
-}
-
-function updateLeaderboardScoreHeading(body, mode) {
-  const table = typeof body.closest === "function" ? body.closest("table") : null;
-  const button = table?.querySelector('button[data-sort-key="total"]');
-  if (!button) return;
-  const label = mode === "vegas" ? "Upset Edge total" : "Classic total";
-  const visibleLabel = button.querySelector("[data-score-label]");
-  if (visibleLabel) visibleLabel.textContent = label;
-  button.dataset.sortLabel = label;
 }
 
 function selectLeaderboardScoringMode(mode) {

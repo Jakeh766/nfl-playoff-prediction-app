@@ -52,7 +52,6 @@ function renderLeaderboard() {
   const entries = rankLeaderboardEntries(leaderboard?.entries || [], mode);
   elements.leaderboardTableShell.classList.toggle("hidden", !entries.length);
   elements.emptyLeaderboard.classList.toggle("hidden", Boolean(entries.length));
-  updateLeaderboardScoreHeading(elements.leaderboardBody, mode);
   renderLeaderboardRows(elements.leaderboardBody, entries, mode);
 
   if (leaderboard) elements.leaderboardStatus.textContent = seasonStatusText(leaderboard.status);

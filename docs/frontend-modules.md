@@ -62,6 +62,13 @@ Escape or a drop outside the highlighted rows cancels the move.
 including downstream winners cleared by a seed swap. Reloading resets undo
 history. At the deadline the saved bracket takes precedence.
 
+Public and group standings show rank, player, champion, points and projected
+points. Groups also show win probability. The champion column hides on phones.
+Selecting the points value expands the field, playoff and ceiling breakdown.
+The info buttons beside estimates open separate popovers with refresh details
+and a sport-specific link to the projection guide on Scoring. Sorting by an
+estimate preserves the official ranks. See [forecast calculations](forecasts.md).
+
 The API caches compressed public standings in the existing cache table for
 up to 60 seconds per sport and season. Prediction writes invalidate that
 sport. Profile changes invalidate both sports. Conditional writes prevent a

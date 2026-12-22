@@ -463,7 +463,6 @@ function renderGroupLeaderboard() {
     .map(({ isCommissioner, ...entry }) => entry), mode);
   elements.groupLeaderboardTableShell.classList.toggle("hidden", !entries.length);
   elements.emptyGroupLeaderboard.classList.toggle("hidden", Boolean(entries.length));
-  updateLeaderboardScoreHeading(elements.groupLeaderboardBody, mode);
   renderLeaderboardRows(elements.groupLeaderboardBody, entries, mode);
   renderGroupHub();
   if (leaderboard) {
