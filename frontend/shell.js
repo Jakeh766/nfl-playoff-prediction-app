@@ -19,9 +19,10 @@ if (header) {
       <button type="button" data-sport="nba" aria-pressed="${IS_NBA}">NBA</button>
     </div>
     <nav class="primary-nav" aria-label="Primary navigation">
-      <a href="${routeHref("/picks")}" data-nav-page="picks">My Picks</a>
-      <a href="${routeHref("/groups")}" data-nav-page="groups">Groups</a>
-      <a href="${routeHref("/leaderboard")}" data-nav-page="leaderboard">Leaderboard</a>
+      <a href="${routeHref("/")}" data-nav-page="home"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Home</a>
+      <a href="${routeHref("/picks")}" data-nav-page="picks"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h5v6H3m0 4h5v6H3M8 7h5v10H8m5-5h8"/></svg>My Picks</a>
+      <a href="${routeHref("/groups")}" data-nav-page="groups"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M17 4a4 4 0 0 1 0 8m1 3q4 1 4 6"/></svg>Groups</a>
+      <a href="${routeHref("/leaderboard")}" data-nav-page="leaderboard"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20v-9h6v9m0 0V4h6v16m0-6h6v6H3"/></svg><span>Leaderboard</span><span class="mobile-only">Standings</span></a>
       <a href="${routeHref("/scoring")}" data-nav-page="scoring">Scoring</a>
     </nav>
     <button class="button button-ghost header-account" id="header-account" type="button">
@@ -52,12 +53,12 @@ if (dialogs) {
       <div class="account-dialog auth-dialog" role="document">
       <div class="dialog-heading">
         <div>
-          <p class="card-kicker">ACCOUNT</p>
-          <h2 id="account-dialog-title">Your account.</h2>
+          <h2 id="account-dialog-title">Account</h2>
         </div>
         <button class="dialog-close" id="close-account-dialog" type="button" aria-label="Close account">×</button>
       </div>
 
+      <a class="mobile-only account-rules" href="${routeHref("/scoring")}">Scoring rules</a>
       <div id="account-auth-view">
         <div id="signed-out-panel">
           <h3>Sign in to your bracket.</h3>
@@ -329,8 +330,8 @@ document.querySelectorAll(".sport-selector button").forEach(button => button.add
     return;
   }
   const url = new URL(window.location.href);
-  if (["/", "/nba"].includes(url.pathname) && !localPreview) {
-    url.pathname = sport === "nba" ? "/nba" : "/";
+  if (pageName === "home") {
+    url.pathname = sport === "nba" ? (localPreview ? "/nba.html" : "/nba") : "/";
     url.searchParams.delete("sport");
   } else if (sport === "nba") {
     url.searchParams.set("sport", sport);
@@ -344,6 +345,29 @@ if (IS_NBA && pageName === "home") {
   document.querySelector('link[rel="canonical"]')?.setAttribute("href", "https://predictplayoffs.com/nba");
 }
 if (IS_NBA) applyNbaPresentation();
+
+// A path through each conference converges on the sport's championship trophy.
+const art = document.querySelector(".playoff-art");
+if (art) {
+  const half = `<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4">
+    <path opacity=".28" d="M8 20h66v52H8m0 52h66v52H8m66-130h52v104H74m52-52h42"/>
+    <path d="M8 72h66V46h52v52h42"/>
+    <path d="M8 20h30M8 124h30M8 176h30" stroke-width="9" opacity=".35"/>
+    <path d="M8 72h30" stroke-width="9"/>
+    <circle cx="126" cy="98" r="6" fill="currentColor"/>
+  </g>`;
+  art.innerHTML = `<svg viewBox="0 0 488 200" fill="none">
+    <g color="var(--red)">${half}</g>
+    <g color="var(--blue)" transform="translate(488 0) scale(-1 1)">${half}</g>
+    <circle cx="244" cy="98" r="76" fill="var(--ink)"/>
+    <circle cx="244" cy="98" r="67" stroke="#fff" opacity=".18"/>
+    <g fill="var(--gold)" stroke="var(--ink)" stroke-width="2.5">
+      <path d="M236 91h16l8 44h-32zM222 135h44v9h-44z"/>
+      ${IS_NBA ? '<circle cx="244" cy="78" r="28"/><path fill="none" d="M216 78h56m-28-28v56m-20-48q23 20 0 40m40-40q-23 20 0 40"/>'
+        : '<g transform="rotate(38 244 78)"><path d="M244 43q-43 35 0 70 43-35 0-70"/><path d="M244 63v28m-6-21h12m-12 7h12m-12 7h12"/></g>'}
+    </g>
+  </svg>`;
+}
 
 function applyNbaPresentation() {
   document.body.dataset.sport = "nba";
@@ -361,7 +385,7 @@ function applyNbaPresentation() {
     ["Pick each North, South, East, and West winner first. Rank those four teams as seeds 1–4, then choose three wild cards. The No. 1 seeds earn a first-round bye.", "Rank the final eight playoff teams in each conference, after the Play-In. Pick each best-of-seven series winner through the NBA Finals. No byes or reseeding."],
     ["pick every game", "pick every series"], ["PICK EVERY GAME", "PICK EVERY SERIES"],
   ]);
-  if (window.location.pathname === "/nba") copy.delete("Predict the 2026");
+  if (document.querySelector(".home-hero h1")?.textContent.includes("2026–27")) copy.delete("Predict the 2026");
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode;
@@ -379,8 +403,6 @@ function applyNbaPresentation() {
     logo.alt = "Eastern Conference logo";
   });
   document.querySelectorAll(".conference-logo-fallback").forEach((node, index) => node.textContent = index ? "E" : "W");
-  const stats = document.querySelector(".countdown-stats");
-  if (stats) stats.innerHTML = "<span>16 <small>TEAMS</small></span><span>300 <small>CLASSIC POINTS</small></span>";
   const trophy = document.querySelector(".trophy");
   if (trophy) trophy.innerHTML = '<circle cx="32" cy="21" r="18"/><path d="M28 40h8v25H28zM17 65h30v9H17zM11 74h42v11H11z"/><path class="trophy-detail" d="M14 21h36M32 3v36M20 8q24 13 0 26M44 8q-24 13 0 26"/>';
 }

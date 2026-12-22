@@ -1,5 +1,5 @@
 // The NBA homepage has a crawlable route; query strings remain valid for other pages and old links.
-const SPORT = window.location.pathname === "/nba" || new URLSearchParams(window.location.search).get("sport") === "nba" ? "nba" : "nfl";
+const SPORT = ["/nba", "/nba.html"].includes(window.location.pathname) || new URLSearchParams(window.location.search).get("sport") === "nba" ? "nba" : "nfl";
 const IS_NBA = SPORT === "nba";
 const CONFERENCES = IS_NBA ? ["West", "East"] : ["AFC", "NFC"];
 const NBA_CONFERENCE_LOGOS = {

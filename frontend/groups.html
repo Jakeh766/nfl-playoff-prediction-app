@@ -55,13 +55,18 @@
     <header id="site-header"></header>
     <main class="groups-page">
       <section class="page-intro compact-page-intro groups-intro">
-        <div><h1>Groups</h1><p>Your people. Your predictions. Your competition.</p></div>
-        <div class="group-actions"><button class="button button-secondary" id="join-group" type="button">Join Group</button><button class="button button-primary" id="create-group" type="button">Create Group</button></div>
+        <h1>Groups</h1>
+        <details class="group-add">
+          <summary aria-label="Create or join a group" title="Create or join a group">+</summary>
+          <div class="group-actions">
+            <button id="create-group" type="button">Create group</button>
+            <button id="join-group" type="button">Join group</button>
+          </div>
+        </details>
       </section>
       <section class="groups-section" aria-label="Groups">
         <p id="groups-status" class="input-hint" role="status" aria-live="polite">Sign in to see your groups.</p>
         <div id="groups-directory">
-          <p class="groups-directory-copy" data-no-sport-copy>All your groups in one place. Open a group to follow the season or manage your competition.</p>
           <div class="group-directory" id="group-cards" aria-label="Your groups" data-no-sport-copy></div>
           <p class="empty-groups" id="empty-groups">Sign in to see your groups, or create or join a group to get started.</p>
         </div>
@@ -71,7 +76,7 @@
             <div class="group-hub-title">
               <div><h1 id="active-group-name" tabindex="-1"></h1><p id="active-group-meta" data-no-sport-copy></p></div>
               <div class="group-header-actions">
-                <button class="button group-invite-button" id="share-group-invite" type="button">Invite friends</button>
+                <button class="button group-invite-button" id="share-group-invite" type="button" aria-label="Invite friends" title="Invite friends"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM1 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1m4-13v8m-4-4h8"/></svg></button>
                 <button class="button group-settings-trigger" id="group-settings-trigger" type="button" aria-label="Group settings" aria-expanded="false" aria-controls="group-settings-panel" aria-haspopup="dialog">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 3-.5 2-2 1-2-.5-2 3 1.5 1.5v3L3 14.5l2 3 2-.5 2 1 .5 3h5l.5-3 2-1 2 .5 2-3-1.5-1.5v-3L21 8.5l-2-3-2 .5-2-1-.5-2z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
@@ -88,7 +93,7 @@
             <button class="group-detail-tab" id="group-tab-history" role="tab" type="button" aria-selected="false" tabindex="-1" aria-controls="group-panel-history" data-group-view="history">History</button>
           </div>
           <div id="group-panel-standings" role="tabpanel" aria-labelledby="group-tab-standings" tabindex="0">
-            <div class="group-panel-heading"><div><h2>Season standings</h2><p id="group-standings-summary">Your group’s race to the title.</p></div><p class="group-personal-rank" id="group-personal-rank"></p></div>
+            <div class="group-panel-heading"><div><p id="group-standings-summary">Your group’s race to the title.</p></div><p class="group-personal-rank" id="group-personal-rank"></p></div>
             <div class="leaderboard-table-shell hidden" id="group-leaderboard-table-shell" role="region" aria-label="Group leaderboard table" tabindex="0">
               <table class="leaderboard-table">
                 <thead><tr>

@@ -2,10 +2,8 @@ let predictionCountdownTimer;
 
 function predictionLockDateLabel(lockAt) {
   return new Intl.DateTimeFormat(undefined, {
-    weekday: "long",
-    month: "long",
+    month: "short",
     day: "numeric",
-    year: "numeric",
     hour: "numeric",
     minute: "2-digit",
     timeZoneName: "short",
@@ -14,6 +12,7 @@ function predictionLockDateLabel(lockAt) {
 
 function setPredictionEditingLocked(locked, message = "") {
   state.predictionsLocked = locked;
+  if (typeof updateHomeAction === "function") updateHomeAction();
   if (PAGE === "picks" && locked) {
     editorHistory.length = 0;
     if (state.predictionWindow?.locked) removeDraft();
@@ -53,45 +52,30 @@ function renderPredictionCountdown() {
 
   if (state.predictionWindow.devNflUnlocked) {
     if (!elements.kickoffCountdown) return;
-    elements.kickoffCountdown.classList.add("dev-unlocked");
-    elements.kickoffCountdownLabel.textContent = "DEV BRACKETS OPEN";
-    elements.devUnlockHeadline.classList.remove("hidden");
-    elements.kickoffLockTime.dateTime = state.predictionWindow.lockAt;
-    elements.kickoffLockTime.textContent = `Original deadline: ${predictionLockDateLabel(state.predictionWindow.lockAt)}`;
-    elements.countdownStatus.textContent = "NFL picks are open for testing on dev. Production remains locked.";
+    elements.kickoffCountdownLabel.textContent = "Picks open on dev";
+    elements.kickoffLockTime.textContent = "";
     return;
   }
 
   const lockTime = new Date(state.predictionWindow.lockAt).getTime();
   const now = Date.now() + state.predictionClockOffset;
   const remaining = Math.max(0, lockTime - now);
-  // The editor shares the deadline, but only the homepage has a countdown.
+  // Schedule the lock without polling every second. Timers have a signed 32-bit limit.
+  if (predictionCountdownTimer) clearTimeout(predictionCountdownTimer);
+  if (remaining && !state.predictionsLocked) {
+    predictionCountdownTimer = setTimeout(renderPredictionCountdown, Math.min(remaining, 2_147_483_647));
+  }
   if (!remaining) {
-    clearInterval(predictionCountdownTimer);
     if (!state.predictionsLocked) {
       state.predictionWindow.locked = true;
       setPredictionEditingLocked(true, "The regular season has started. Saved brackets are now read-only.");
     }
   }
   if (!elements.kickoffCountdown) return;
-  const totalSeconds = Math.floor(remaining / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  elements.countdownDays.textContent = String(days).padStart(2, "0");
-  elements.countdownHours.textContent = String(hours).padStart(2, "0");
-  elements.countdownMinutes.textContent = String(minutes).padStart(2, "0");
-  elements.countdownSeconds.textContent = String(seconds).padStart(2, "0");
-
-  elements.countdownStatus.textContent = remaining
-    ? "Finish and save your bracket before the season starts."
-    : "";
-  elements.kickoffCountdownLabel.textContent = remaining
-    ? "BRACKETS LOCK IN"
-    : "Brackets are locked";
-  elements.kickoffCountdown.classList.toggle("locked", !remaining);
+  if (state.predictionsLocked) {
+    elements.kickoffCountdownLabel.textContent = "Picks closed";
+    elements.kickoffLockTime.textContent = "";
+  }
 }
 
 async function initializePredictionWindow() {
@@ -99,7 +83,7 @@ async function initializePredictionWindow() {
     const response = await fetch(sportUrl("/api/prediction-window"), { cache: "no-store" });
     if (!response.ok) throw new Error("Prediction deadline unavailable");
     const windowState = await response.json();
-    if (!windowState.lockAt || !Number.isFinite(windowState.serverTime)) {
+    if (!windowState.lockAt || !Number.isFinite(Date.parse(windowState.lockAt)) || !Number.isFinite(windowState.serverTime)) {
       throw new Error("Invalid prediction deadline response");
     }
 
@@ -108,24 +92,21 @@ async function initializePredictionWindow() {
     const label = predictionLockDateLabel(windowState.lockAt);
     if (elements.kickoffLockTime && !windowState.devNflUnlocked) {
       elements.kickoffLockTime.dateTime = windowState.lockAt;
-      elements.kickoffLockTime.textContent = `Deadline: ${label}`;
+      elements.kickoffLockTime.textContent = `Picks lock ${label}`;
     }
     setPredictionEditingLocked(
       Boolean(windowState.locked),
       windowState.devNflUnlocked
-        ? "NFL brackets are open for testing on dev. Production remains locked."
+        ? "Picks open on dev."
         : windowState.locked
         ? `The ${SPORT.toUpperCase()} regular season has started. Saved brackets are read-only.`
         : `Create or change your bracket until ${label}.`,
     );
     renderPredictionCountdown();
-    clearInterval(predictionCountdownTimer);
-    if (!windowState.devNflUnlocked && !windowState.locked) {
-      predictionCountdownTimer = setInterval(renderPredictionCountdown, 1000);
-    }
   } catch (error) {
     if (elements.countdownStatus) {
-      elements.countdownStatus.textContent = "The season countdown is temporarily unavailable.";
+      elements.kickoffLockTime.textContent = "";
+      elements.countdownStatus.textContent = "Deadline unavailable. Refresh to retry.";
       elements.countdownStatus.title = error.message;
     }
     if (!LOCAL_PREVIEW) {

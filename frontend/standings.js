@@ -1,3 +1,10 @@
+function groupCurrentRank(board) {
+  const member = board?.members?.find(item => item.isCurrentUser);
+  if (!member?.hasPrediction) return null;
+  return rankLeaderboardEntries(board.entries || [], board.scoringOption || "classic")
+    .find(entry => entry.leaderboardName === member.displayName)?.rank ?? null;
+}
+
 const LEADERBOARD_SORT_META = {
   rank: { label: "Rank", numeric: true },
   player: { label: "Player", numeric: false },

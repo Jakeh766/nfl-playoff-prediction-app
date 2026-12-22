@@ -52,13 +52,6 @@ function groupScoringOption(group, sport = SPORT) {
   return group.scoringOptions?.[sport] || group.scoringOption || "classic";
 }
 
-function groupCurrentRank(board) {
-  const member = board?.members?.find(item => item.isCurrentUser);
-  if (!member?.hasPrediction) return null;
-  return rankLeaderboardEntries(board.entries || [], board.scoringOption || "classic")
-    .find(entry => entry.leaderboardName === member.displayName)?.rank ?? null;
-}
-
 function renderGroupCards() {
   if (!elements.groupCards) return;
   elements.groupCards.replaceChildren();
@@ -142,6 +135,18 @@ function showGroupsDirectory(updateUrl = true) {
 
 function initializeGroupsPage() {
   if (PAGE !== "groups") return;
+  const add = document.querySelector(".group-add");
+  if (add) {
+    document.addEventListener("click", event => {
+      if (!add.contains(event.target) || event.target.closest("button")) add.open = false;
+    });
+    add.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        add.open = false;
+        add.querySelector("summary").focus();
+      }
+    });
+  }
   document.getElementById("groups-back").addEventListener("click", () => showGroupsDirectory());
   document.querySelectorAll("[data-group-view]").forEach(tab => {
     tab.addEventListener("click", () => selectGroupView(tab.dataset.groupView));
@@ -305,8 +310,8 @@ function renderGroupHub() {
   renderGroupCommissioner();
   const predictions = members.filter(member => member.hasPrediction).length;
   document.getElementById("group-standings-summary").textContent = board
-    ? `${predictions} of ${members.length} members have a prediction for ${SPORT.toUpperCase()}.`
-    : "Your group’s race to the title.";
+    ? `${predictions} of ${members.length} brackets saved`
+    : "";
   const rank = groupCurrentRank(board);
   document.getElementById("group-personal-rank").textContent = rank ? `Your rank #${rank}` : "";
   if (!board) elements.groupLeaderboardStatus.textContent = "Loading competition…";
@@ -672,7 +677,7 @@ async function refreshGroups(preferredGroupId = new URLSearchParams(window.locat
       window.history.replaceState({}, "", groupPageUrl(state.activeGroupId, view));
     }
     elements.emptyGroups.textContent =
-      "You have not joined a group yet. Create one for friends or join one with its name and password.";
+      "Use + to create or join your first group.";
     elements.emptyGroups.title = "";
     renderGroups();
     if (preferredGroupId && !state.activeGroupId) status.textContent = "This group is no longer available to your account. Choose another group below.";

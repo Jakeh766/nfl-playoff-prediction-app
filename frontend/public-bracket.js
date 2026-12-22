@@ -27,10 +27,7 @@ function createPublicTeamPick(team, selected) {
 function createPublicGameCard(conference, game, bracket) {
   const card = document.createElement("article");
   card.className = "game-card public-game-card";
-  const title = document.createElement("div");
-  title.className = "game-title";
-  title.textContent = game.title;
-  card.appendChild(title);
+  card.setAttribute("aria-label", game.title);
   const selected = bracket.picks?.[conference]?.[game.id] || "";
   teamsInBracketDisplayOrder(game.teams).forEach((team) => {
     card.appendChild(createPublicTeamPick(team, selected));

@@ -39,6 +39,39 @@ function bindLeaderboardSortControls(body) {
   });
 }
 
+function highlightLeaderboardPlayer() {
+  for (const row of document.querySelectorAll(".leaderboard-row[data-player]")) {
+    row.classList.toggle("is-me", Boolean(state.signedIn && state.leaderboardName &&
+      row.dataset.player === state.leaderboardName));
+  }
+}
+
+function addScoreBreakdown(total, row, entry, field, playoffs) {
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "score-detail-toggle";
+  toggle.textContent = total.textContent;
+  toggle.setAttribute("aria-label", `Score breakdown for ${entry.leaderboardName}, ${total.textContent} points`);
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.addEventListener("click", event => {
+    event.stopPropagation();
+    if (toggle.getAttribute("aria-expanded") === "true") {
+      row.nextElementSibling.remove();
+      toggle.setAttribute("aria-expanded", "false");
+      return;
+    }
+    const detail = document.createElement("tr");
+    detail.className = "score-detail";
+    const cell = document.createElement("td");
+    cell.colSpan = 6;
+    cell.textContent = `Field + seeding ${field}  ·  Playoffs ${playoffs}`;
+    detail.append(cell);
+    row.after(detail);
+    toggle.setAttribute("aria-expanded", "true");
+  });
+  total.replaceChildren(toggle);
+}
+
 function renderLeaderboardRows(body, entries, mode = "classic") {
   leaderboardEntriesByBody.set(body, entries);
   leaderboardModeByBody.set(body, mode);
@@ -47,11 +80,14 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
   updateLeaderboardSortIndicators(body, sortState);
   body.innerHTML = "";
   const limit = Number(body.dataset.limit || 0);
-  const sortedEntries = sortLeaderboardEntries(entries, sortState, mode);
+  // Home receives ranked entries and has no independent sorting controls.
+  const sortedEntries = limit ? entries : sortLeaderboardEntries(entries, sortState, mode);
   const visibleEntries = limit > 0 ? sortedEntries.slice(0, limit) : sortedEntries;
   visibleEntries.forEach((entry) => {
     const row = document.createElement("tr");
     row.className = "leaderboard-row";
+    row.dataset.player = entry.leaderboardName;
+    if (state.signedIn && state.leaderboardName === entry.leaderboardName) row.classList.add("is-me");
     const hasPrediction = entry.hasPrediction !== false;
     row.dataset.hasPrediction = String(hasPrediction);
     if (hasPrediction) row.addEventListener("click", () => openPublicBracket(entry));
@@ -81,7 +117,6 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
     }
     player.appendChild(playerButton);
 
-    const champion = createLeaderboardChampionCell(entry);
     const score = leaderboardScore(entry, mode);
     const decimals = mode === "vegas" ? 2 : 0;
     const regularSeason = document.createElement("td");
@@ -91,7 +126,12 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
     const total = document.createElement("td");
     total.className = "leaderboard-total";
     total.textContent = formatLeaderboardScore(score.total, decimals);
-    row.append(rank, player, champion, regularSeason, playoffs, total);
+    if (body.id === "leaderboard-body" && limit) {
+      row.append(rank, player, total);
+    } else {
+      if (hasPrediction && score.total != null) addScoreBreakdown(total, row, entry, regularSeason.textContent, playoffs.textContent);
+      row.append(rank, player, createLeaderboardChampionCell(entry), regularSeason, playoffs, total);
+    }
     body.appendChild(row);
   });
 }

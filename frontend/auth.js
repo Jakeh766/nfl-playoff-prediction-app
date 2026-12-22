@@ -479,6 +479,13 @@ function currentUserEmail() {
 }
 
 function renderLeaderboardProfile() {
+  if (typeof highlightLeaderboardPlayer === "function") highlightLeaderboardPlayer();
+  if (typeof updateHomeAction === "function") updateHomeAction();
+  if (elements.headerAccount && state.signedIn) {
+    const initials = (state.leaderboardName || "").trim().split(/\s+/).slice(0, 2)
+      .map(part => Array.from(part)[0]).join("");
+    elements.headerAccount.textContent = initials?.toUpperCase() || "Me";
+  }
   if (typeof updatePublicBracketSharing === "function") updatePublicBracketSharing();
   elements.signedInPanel?.classList.toggle("hidden", !state.signedIn);
   elements.accountLeaderboardName.textContent =
@@ -502,7 +509,9 @@ function renderAuthentication(signedIn) {
   }
   elements.accountAuthView.classList.toggle("hidden", signedIn);
   elements.accountSettingsView.classList.toggle("hidden", !signedIn);
-  elements.headerAccount.textContent = signedIn ? "Account" : "Sign in";
+  elements.headerAccount.textContent = signedIn ? "Me" : "Sign in";
+  elements.headerAccount.setAttribute("aria-label", signedIn ? "Account" : "Sign in");
+  elements.headerAccount.title = signedIn ? "Account" : "Sign in";
   elements.accountEmail.textContent = state.userEmail;
   document.body.classList.toggle("signed-in", signedIn);
   if (typeof renderHomeGroupInvite === "function") renderHomeGroupInvite();
@@ -522,6 +531,7 @@ function renderAuthentication(signedIn) {
     state.groupSummaries = {};
   }
   renderLeaderboardProfile();
+  if (!signedIn && typeof renderHomeGroups === "function") renderHomeGroups();
   if (leavingEditor) {
     resetEditorSession();
     loadPredictionIntoEditor(false, null);

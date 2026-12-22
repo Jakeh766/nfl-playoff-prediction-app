@@ -128,100 +128,49 @@
 
       <section class="home-hero">
         <div class="home-hero-copy">
-          <p class="eyebrow">CALL IT BEFORE KICKOFF</p>
           <h1>Predict the 2026<br />NFL Playoffs.</h1>
-          <p class="hero-description">Choose the 14 NFL playoff teams, seed the AFC and NFC, and predict every playoff winner through the Super Bowl. Compete with friends on the leaderboard.</p>
+          <p class="hero-description">Pick your teams. Build your bracket. Compete with friends.</p>
           <div class="hero-actions">
-            <a class="button button-primary button-large button-hero" href="/picks" data-clean-route="/picks">Make My Picks</a>
-            <a class="text-link" href="/scoring" data-clean-route="/scoring">See how scoring works</a>
-            <a class="text-link" href="/nba" data-no-sport-copy>Looking for NBA playoff predictions?</a>
+            <a class="button button-primary button-hero" id="home-action" href="/picks" data-clean-route="/picks">Make my picks</a>
+            <details class="play-guide">
+              <summary>How to play</summary>
+              <p>Choose the 14 NFL playoff teams. Rank the AFC and NFC, then pick each winner through the Super Bowl. Save before the deadline to join the standings.</p>
+              <a href="/scoring" data-clean-route="/scoring">Scoring rules</a> · <a href="/nba" data-no-sport-copy>NBA rules and picks</a>
+            </details>
+          </div>
+          <div class="deadline-line" id="kickoff-countdown" role="status">
+            <strong id="kickoff-countdown-label"></strong>
+            <time id="kickoff-lock-time">Checking deadline…</time>
+            <span id="countdown-status"></span>
           </div>
         </div>
-        <div class="kickoff-countdown" id="kickoff-countdown" aria-labelledby="kickoff-countdown-label">
-          <p class="card-kicker" id="kickoff-countdown-label">BRACKETS LOCK IN</p>
-          <div class="countdown-grid" aria-live="polite">
-            <span><strong id="countdown-days">--</strong><small>Days</small></span>
-            <span><strong id="countdown-hours">--</strong><small>Hours</small></span>
-            <span><strong id="countdown-minutes">--</strong><small>Minutes</small></span>
-            <span><strong id="countdown-seconds">--</strong><small>Seconds</small></span>
-          </div>
-          <strong class="dev-unlock-headline hidden" id="dev-unlock-headline">Picks are open.</strong>
-          <time id="kickoff-lock-time">Loading the NFL kickoff deadline…</time>
-          <p class="countdown-status" id="countdown-status" role="status"></p>
-          <div class="countdown-stats" aria-hidden="true"><span>14 <small>TEAMS</small></span><span>300 <small>CLASSIC POINTS</small></span></div>
-        </div>
+        <div class="playoff-art" aria-hidden="true"></div>
       </section>
-
-      <section class="how-it-works" aria-labelledby="how-it-works-title">
-        <div class="section-heading compact">
-          <div>
-            <p class="eyebrow">HOW IT WORKS</p>
-            <h2 id="how-it-works-title">One prediction. A whole season of bragging rights.</h2>
+      <div class="home-overview">
+        <section id="home-groups" aria-labelledby="home-groups-title">
+          <div class="overview-title"><h2 id="home-groups-title">My groups</h2><a href="/groups" data-clean-route="/groups">View all →</a></div>
+          <div id="home-memberships"></div>
+          <div id="home-group-start">
+            <p>Compete with friends on a private leaderboard.</p>
+            <button class="button button-secondary" id="home-create-group" type="button">Create group</button>
+            <button class="button button-ghost" id="home-join-group" type="button">Join group</button>
           </div>
-        </div>
-        <ol class="steps-list">
-          <li><span>01</span><div><strong>Pick playoff teams</strong><p>Choose every division winner and wild card.</p></div></li>
-          <li><span>02</span><div><strong>Build your bracket</strong><p>Advance a winner through every playoff round.</p></div></li>
-          <li><span>03</span><div><strong>Compete all season</strong><p>Climb the public standings or challenge a private group.</p></div></li>
-        </ol>
-      </section>
-
-      <section class="home-groups" id="home-groups" aria-labelledby="home-groups-title">
-        <div class="home-groups-card">
-          <div class="home-groups-copy">
-            <p class="eyebrow">PRIVATE LEADERBOARDS</p>
-            <h2 id="home-groups-title">Make it a group thing.</h2>
-            <p>Start a private leaderboard for friends, family, or coworkers—or join one you have been invited to.</p>
-            <div class="home-group-actions">
-              <button class="button button-primary" id="home-create-group" type="button">Create a group</button>
-              <button class="button button-secondary" id="home-join-group" type="button">Join a group</button>
-              <a class="text-link" href="/groups" data-clean-route="/groups">View groups</a>
-            </div>
-            <p class="home-group-status" id="home-group-status" role="status" aria-live="polite"></p>
-          </div>
-          <div class="home-groups-feature" aria-label="Private group features">
-            <span class="home-groups-icon" aria-hidden="true">↗</span>
-            <strong>Invite by link</strong>
-            <p>Share one private link. Invitees sign in, accept, and join your group—no password to copy.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="home-leaderboard" aria-labelledby="home-leaderboard-title">
-        <div class="section-heading compact leaderboard-heading">
-          <div>
-            <p class="eyebrow">THE STANDINGS</p>
-            <h2 id="home-leaderboard-title">Leaderboard.</h2>
-            <p>See whose preseason call is holding up best.</p>
-          </div>
-          <a class="button button-secondary" href="/leaderboard" data-clean-route="/leaderboard">View full leaderboard</a>
-        </div>
-        <div id="public-leaderboard-panel">
-          <div class="leaderboard-score-toolbar">
-            <div class="leaderboard-scoring-toggle" role="group" aria-label="Leaderboard scoring">
-              <button class="leaderboard-scoring-option active" id="classic-leaderboard-mode" type="button" aria-pressed="true">Classic</button>
-              <button class="leaderboard-scoring-option" id="upset-leaderboard-mode" type="button" aria-pressed="false">Upset Edge</button>
-            </div>
-            <a href="/scoring" data-clean-route="/scoring">Scoring rules</a>
-          </div>
-          <p class="leaderboard-status" id="leaderboard-status" role="status">Loading leaderboard…</p>
-          <div class="leaderboard-table-shell hidden" id="leaderboard-table-shell">
-            <table class="leaderboard-table">
-              <thead><tr>
-                <th scope="col" data-sort-key="rank" aria-sort="ascending"><button class="leaderboard-sort-button" type="button" data-sort-key="rank" data-sort-label="Rank" aria-label="Sort by rank, descending"><span>Rank</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
-                <th scope="col" class="leaderboard-player-heading">Player</th>
-                <th scope="col" class="leaderboard-champion-heading" aria-label="Super Bowl pick"></th>
-                <th scope="col" data-sort-key="field" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="field" data-sort-label="Field and seeding" aria-label="Sort by field and seeding, descending"><span>Field + seeding</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
-                <th scope="col" data-sort-key="playoffs" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="playoffs" data-sort-label="Playoffs" aria-label="Sort by playoffs, descending"><span>Playoffs</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
-                <th scope="col" data-sort-key="total" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="total" data-sort-label="Classic total" aria-label="Sort by Classic total, descending"><span data-score-label>Classic total</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
-              </tr></thead>
+          <p class="home-group-status" id="home-group-status" role="status"></p>
+        </section>
+        <section aria-labelledby="home-leaderboard-title">
+          <div class="overview-title"><h2 id="home-leaderboard-title">Leaderboard</h2><a href="/leaderboard" data-clean-route="/leaderboard">View all →</a></div>
+          <div id="public-leaderboard-panel">
+            <p class="leaderboard-status" id="leaderboard-status" role="status">Loading leaderboard…</p>
+            <div class="leaderboard-table-shell hidden" id="leaderboard-table-shell">
+              <table class="leaderboard-table" aria-label="Top three in Classic scoring">
+              <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Points</th></tr></thead>
               <tbody id="leaderboard-body" data-limit="3"></tbody>
             </table>
           </div>
-          <p class="empty-leaderboard hidden" id="empty-leaderboard">No scored predictions yet. The first saved prediction will take the top spot.</p>
+          <p class="empty-leaderboard hidden" id="empty-leaderboard">No predictions yet.</p>
         </div>
-      </section>
-
+        </section>
+      </div>
     </main>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <div id="site-dialogs"></div>
