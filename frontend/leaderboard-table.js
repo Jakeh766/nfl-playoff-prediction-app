@@ -54,7 +54,7 @@ function showForecastInfo(body, forecast) {
     { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
   const status = forecast?.final ? "Final results" : stamp ? `Updated ${stamp}` : "Waiting for a current forecast";
   const hasOdds = forecast?.lines || forecast?.markets;
-  const count = Number(forecast?.count || 3000).toLocaleString();
+  const count = Number(forecast?.count || 10000).toLocaleString();
   for (const button of shell.querySelectorAll(".forecast-info-button")) {
     const id = button.getAttribute("popovertarget");
     const win = id === "winProbability-help";

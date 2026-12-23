@@ -186,7 +186,7 @@ async function checkSeedDragging(page, sport) {
         assert.equal(request.headers().authorization, undefined);
         result = { season: sport === "nba" ? 2027 : 2026, entries: record ? [{ leaderboardName: "JakeH", superBowl: record.picks.superBowl,
           scores: { classic: { ...record.score, projected: 217.34, ceiling: 258 }, vegas: { ...record.vegasScore, projected: 230.21, ceiling: 281 } } }] : [],
-          forecast: { lines: 8, markets: 3, count: 3000, updatedAt: "2026-12-20T12:00:00Z" } };
+          forecast: { lines: 8, markets: 3, count: 10000, updatedAt: "2026-12-20T12:00:00Z" } };
       }
       await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(result) });
     });
@@ -626,7 +626,7 @@ async function checkSeedDragging(page, sport) {
     await home.route("**/api/groups/crew/leaderboard*", route => route.fulfill({ json: {
       groupName: "Sunday Crew", scoringOption: "classic", status: "Playoffs in progress",
       members: [{ displayName: "JakeH", hasPrediction: true, isCurrentUser: true, isCommissioner: true }],
-      forecast: { lines: 0, markets: 0, count: 3000, updatedAt: "2026-12-20T12:00:00Z" },
+      forecast: { lines: 0, markets: 0, count: 10000, updatedAt: "2026-12-20T12:00:00Z" },
       entries: [{ leaderboardName: "JakeH", hasPrediction: true, total: 172, regularSeason: 100, playoffs: 72, projected: 220, ceiling: 255, winProbability: 100 }],
     } }));
     for (const sport of ["nfl", "nba"]) {
