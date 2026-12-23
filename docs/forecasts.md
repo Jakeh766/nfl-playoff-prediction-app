@@ -39,10 +39,10 @@ The displayed timestamp is the fetch time. Market quotes may be older.
   guaranteed availability and no verified redistribution license. Review
   provider terms before commercial rollout.
 - Simulate 10,000 seasons with a repeatable random seed. For games without
-  prices, use league-specific ratings fitted on historical results. The
-  [five-season backtest](forecast-backtest.md) describes the weights, input
-  cutoffs, long-range estimates and limitations. Unsettled regular-season
-  record ties use random ordering. Remaining games assume a decisive winner.
+  prices, use the [point backtest](point-accuracy.md) selection for the league
+  and stage. The [earlier game backtest](forecast-backtest.md) describes the
+  individual matchup models. Simulated standings use head-to-head and other
+  tiebreaks before random ordering. Future games assume a decisive winner.
   NBA schedules can be two games short pending Cup scheduling. The Cup
   final is excluded.
 - Honor locked seeds and winners. NFL division leaders get the top four

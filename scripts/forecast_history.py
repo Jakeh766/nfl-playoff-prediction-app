@@ -66,13 +66,36 @@ def months(sport, year):
     return [(year - 1) * 100 + n for n in (10, 11, 12)] + [year * 100 + n for n in range(1, last + 1)]
 
 
+def final_standings(sport, year):
+    path = "football/nfl" if sport == "nfl" else "basketball/nba"
+    url = f"https://site.web.api.espn.com/apis/v2/sports/{path}/standings?season={year}&seasontype=2"
+    if sport == "nfl":
+        url += "&type=3&level=2&sort=playoffseed:asc"
+    field = {}
+    for group in json.loads(download(url))["children"]:
+        standings = group["standings"]
+        if standings["season"] != year:
+            raise ValueError("Wrong standings season")
+        teams = {}
+        for entry in standings["entries"]:
+            rank = next(stat["value"] for stat in entry["stats"] if stat["name"].lower() == "playoffseed")
+            teams[int(rank)] = entry["team"]["displayName"]
+        field[group["abbreviation"]] = [teams[i + 1] for i in range(7 if sport == "nfl" else 10)]
+    if len(field) != 2:
+        raise ValueError("Missing conference")
+    return field
+
+
 def populate(task):
     sport, key = task
     path = CACHE / f"{sport}-{key}.json"
     if path.exists():
         return
     try:
-        data = totals(sport, key) if key < 10000 else scoreboard(sport, key)
+        if sport.startswith("field-"):
+            data = final_standings(sport.removeprefix("field-"), key)
+        else:
+            data = totals(sport, key) if key < 10000 else scoreboard(sport, key)
         path.write_text(json.dumps(data), encoding="utf-8")
     except Exception as error:
         print(f"{sport} {key}: {error}", flush=True)
@@ -85,6 +108,8 @@ if __name__ == "__main__":
     for league in ("nfl", "nba"):
         for start in range(2016, 2026):
             season = start + (league == "nba")
+            if start >= 2021:
+                tasks["field-" + league, season] = None
             for date in [season, *months(league, season)]:
                 tasks[league, date] = None
     with ThreadPoolExecutor(4) as workers:

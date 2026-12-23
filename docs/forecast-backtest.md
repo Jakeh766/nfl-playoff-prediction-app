@@ -1,5 +1,8 @@
 # NFL and NBA forecast backtest
 
+This report records the earlier game-level experiment. See the
+[point backtest](point-accuracy.md) for the current leaderboard policy.
+
 The new model picked **5 more NFL winners and 47 more NBA winners** across
 8,022 decisive games. Its probability estimates improved overall. The old
 model picked more winners eight weeks ahead and had slightly lower error for
@@ -89,7 +92,7 @@ standings ties use random ordering. Ratings stay fixed within each draw.
 - A regularized logistic regression fits nonnegative coefficients separately
   by league. Subtract the away rating from the home rating, add the learned
   home effect unless neutral, then convert the result to a probability.
-  For two equally rated teams the current game-day home probabilities are
+  For two equally rated teams the fitted game-day home probabilities are
   55.4% in the NFL and 57.3% in the NBA. Neutral matchups are 50%.
 - For unpriced regular games, blend game-day and eight-week predictions
   linearly by days remaining. At four weeks each counts half. From eight
