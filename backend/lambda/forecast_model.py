@@ -1,4 +1,5 @@
 """Build joint season outcomes in the scheduled worker. No player data or bets."""
+import json
 import logging
 import math
 import random
@@ -6,13 +7,16 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 
 import nba_results_updater as nba
 import results_updater as nfl
 from forecast import frozen, pack, result_key
 from forecast_ratings import Ratings, coefficients, regular_probability
+from forecast_standings import Standings
 
 SAMPLES = 10_000
+POLICY = json.loads(Path(__file__).with_name("forecast_policy.json").read_text("utf-8"))
 FUTURES = "https://sports.core.api.espn.com/v2/sports/{}/leagues/{}/seasons/{}/futures?limit=100"
 
 
@@ -73,10 +77,12 @@ class Schedule:
     post: dict = field(default_factory=dict)
     play_in: dict = field(default_factory=dict)
     ids: dict = field(default_factory=dict)
+    completed: list = field(default_factory=list)
 
     def record(self, home, away, difference, regular=True):
         self.ratings.record_game(home, away, difference)
         if regular:
+            self.completed.append((home, away, difference))
             self.played.update((home, away))
             self.wins[home] += 1 if difference > 0 else .5 if difference == 0 else 0
             self.wins[away] += 1 if difference < 0 else .5 if difference == 0 else 0
@@ -134,15 +140,53 @@ def schedule_inputs(events, sport):
     return inputs
 
 
-def simulate(sport, results, inputs, count=SAMPLES, *, chance=None, distant=None, season=None):
+def record_predictor(sport, totals, schedule):
+    """Original preseason and win-record model, also used in the point comparison."""
+    length, prior = (17, 6) if sport == "nfl" else (82, 24)
+    odds = {}
+    for team, total in totals.items():
+        rate = (schedule.wins[team] + prior * total / length) / (schedule.played[team] + prior)
+        odds[team] = rate / (1 - rate)
+
+    def chance(a, b, home=True):
+        adjusted = odds[a] * (1.22 if home else 1)
+        return adjusted / (adjusted + odds[b])
+
+    return chance
+
+
+def probability_range(p, step):
+    """Five log-odds adjustments for a difference of -2 to +2 strength levels."""
+    return tuple(p / (p + (1 - p) * math.exp(-i * step)) for i in range(-2, 3))
+
+
+def simulate(sport, results, inputs, count=SAMPLES, *, chance=None, distant=None, season=None,
+             improved=True, seed_suffix=""):
     basketball = sport == "nba"
     conferences = nba.CONFIG["teams"] if basketball else {
         c: [t for t, (conf, _) in nfl.TEAM_INFO.items() if c == conf] for c in ("AFC", "NFC")}
-    rng = random.Random(f"{sport}-{season or frozen(sport)['season']}")
+    rng = random.Random(f"{sport}-{season or frozen(sport)['season']}{seed_suffix}")
     chance = chance or inputs.ratings.predictor(coefficients(sport))
     distant = distant or inputs.ratings.predictor(coefficients(sport, "eight_weeks"))
     fixtures = [(a, b, p if p is not None else regular_probability(chance, distant, a, b, neutral, days))
                 for a, b, p, neutral, days in inputs.remaining]
+    standings = Standings(inputs, conferences, nfl.TEAM_INFO, basketball) if improved else None
+    step = .18 if basketball else .25
+    if improved:
+        # One strength shock per team per draw, shared by its unpriced games.
+        # Quoted games keep their market probability at every level.
+        variable = [(a, b, probability_range(p, step) if fixture[2] is None else (p,) * 5)
+                    for (a, b, p), fixture in zip(fixtures, inputs.remaining)]
+        teams_in_draw = list(standings.conf)
+        ranges = {}
+
+    def adjusted(a, b, home=True):
+        if not improved:
+            return chance(a, b, home)
+        key = (a, b, home)
+        if key not in ranges:
+            ranges[key] = probability_range(chance(a, b, home), step)
+        return ranges[key][2 + levels[a] - levels[b]]
     known = results.get("roundWinners", {})
     clinched = [set(known.get(k, [])) for k in ("wildCard", "divisional")]
     clinched.extend([set(known.get("conferenceChampions", {}).values()), {known.get("superBowlChampion")}])
@@ -168,9 +212,9 @@ def simulate(sport, results, inputs, count=SAMPLES, *, chance=None, distant=None
                 p = line[1] if line[0] == a else 1 - line[1]
                 line = None  # A game line only applies to the next game of a series.
             elif target == 4 and x + y in (2, 3, 5):
-                p = 1 - chance(b, a)
+                p = 1 - adjusted(b, a)
             else:
-                p = chance(a, b, basketball or stage != 3)
+                p = adjusted(a, b, basketball or stage != 3)
             if rng.random() < p:
                 x += 1
             else:
@@ -218,11 +262,21 @@ def simulate(sport, results, inputs, count=SAMPLES, *, chance=None, distant=None
 
     for _ in range(count):
         final = inputs.wins.copy()
-        for a, b, p in fixtures:
-            final[a if rng.random() < p else b] += 1
+        if improved:
+            levels = {t: (-1, 0, 0, 1)[rng.getrandbits(2)] for t in teams_in_draw}
+            for i, (a, b, probs) in enumerate(variable, standings.start):
+                winner = a if rng.random() < probs[2 + levels[a] - levels[b]] else b
+                final[winner] += 1
+                standings.winners[i] = winner
+        else:
+            for a, b, p in fixtures:
+                final[a if rng.random() < p else b] += 1
         outcome, finalists = [], []
         for conf, teams in conferences.items():
-            ranked = sorted(teams, key=lambda t: (final[t], rng.random()), reverse=True)
+            if improved and standings.winners:
+                ranked = standings.ranked(conf, teams, final, rng, results)
+            else:
+                ranked = sorted(teams, key=lambda t: (final[t], rng.random()), reverse=True)
             seeds = field(conf, ranked)
             pairs = [(0, 7), (3, 4), (1, 6), (2, 5)] if basketball else [(1, 6), (2, 5), (3, 4)]
             first = [play(seeds[i], seeds[j], 0) for i, j in pairs]
@@ -240,6 +294,28 @@ def simulate(sport, results, inputs, count=SAMPLES, *, chance=None, distant=None
         yield outcome + [play(*finalists, 3)]
 
 
+def point_model(sport, results):
+    size = 8 if sport == "nba" else 7
+    conferences = ("East", "West") if sport == "nba" else ("AFC", "NFC")
+    locked = all(len(seeds := results.get("seeds", {}).get(c, [])) == size and all(seeds)
+                 for c in conferences)
+    return POLICY[sport]["playoffs" if locked else "middle"]
+
+
+def point_draws(sport, results, inputs, model, count=SAMPLES):
+    """Allocate complete draws to each model before pricing and scoring the pool."""
+    if model == "previous":
+        yield from simulate(sport, results, inputs, count, improved=False)
+        return
+    fitted = round(count * int(model) / 100)
+    if fitted < count:
+        record = record_predictor(sport, frozen(sport)["totals"], inputs)
+        yield from simulate(sport, results, inputs, count - fitted, chance=record, distant=record,
+                            seed_suffix="-record")
+    if fitted:
+        yield from simulate(sport, results, inputs, fitted)
+
+
 def refresh(sport, schedule, table):
     config = frozen(sport)
     key = config["season"] + (100000 if sport == "nba" else 0)
@@ -254,8 +330,14 @@ def refresh(sport, schedule, table):
     except Exception:
         logging.warning("%s futures unavailable, using schedule only", sport)
         outright = []
-    snapshot = pack(sport, simulate(sport, results, inputs), outright)
-    snapshot.update(season=key + 200000, settled=result_key(results),
+    model = point_model(sport, results)
+    snapshot = pack(sport, point_draws(sport, results, inputs, model), outright)
+    snapshot.update(season=key + 200000, settled=result_key(results), model=f"points-v1-{model}",
                     updatedAt=datetime.now(timezone.utc).isoformat(),
                     lines=sum(bool(p) for _, _, p, _, _ in inputs.remaining) + len(inputs.post))
     table.put_item(Item=snapshot)
+    try:
+        from forecast_tracking import capture
+        capture(table, sport, snapshot)
+    except Exception:
+        logging.exception("%s weekly forecast capture failed", sport)

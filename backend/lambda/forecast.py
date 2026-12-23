@@ -136,6 +136,21 @@ def awards(prediction, results, exact, first):
             yield "title", t, 40, alive(t, 2) and (rounds.get("superBowlChampion") or t) == t
 
 
+def point_values(choices, sport, mode, totals):
+    """Represent awards in cents for both live and replay scoring."""
+    for slot, team, base, possible in choices:
+        if not team:
+            continue
+        multiplier = 100
+        if mode == "vegas":
+            multiplier = round(100 + ((41 - totals[team]) * 2 if sport == "nba" else (8.5 - totals[team]) * 10))
+        yield (slot, team), base * multiplier, possible
+
+
+def expected_points(values, odds):
+    return round(sum(odds.get(key, 0) * cents for key, cents, _ in values) / 100, 2)
+
+
 def attach(table, sport, results, entries, predictions, exact, first, group):
     """Return only aggregate estimates. Never read provider APIs on a page request."""
     finished = results.get("roundWinners", {}).get("superBowlChampion")
@@ -161,27 +176,18 @@ def attach(table, sport, results, entries, predictions, exact, first, group):
     for entry, prediction in zip(entries, predictions):
         choices = list(awards(prediction, results, exact, first))
         for mode, score in entry["scores"].items():
-            projected = ceiling = 0
+            values = list(point_values(choices, sport, mode, totals))
+            ceiling = sum(cents for _, cents, possible in values if possible)
             if group:
                 points = [0] * len(weights)
-            for slot, team, base, possible in choices:
-                if not team:
-                    continue
-                cents = base * 100
-                if mode == "vegas":
-                    cents = base * round(100 + ((41 - totals[team]) * 2 if sport == "nba"
-                                                else (8.5 - totals[team]) * 10))
-                key = (slot, team)
-                projected += odds.get(key, 0) * cents
-                if possible:
-                    ceiling += cents
-                if group:
+                for key, cents, _ in values:
+                    slot = key[0]
                     # Pack total then field points to preserve the official tiebreak in cents.
                     field = isinstance(slot, int) or slot in ("field", "division")
                     value = cents * (100001 if field else 100000)
                     for i in hits.get(key, ()):
                         points[i] += value
-            estimate = {"projected": round(projected / 100, 2), "ceiling": ceiling / 100}
+            estimate = {"projected": expected_points(values, odds), "ceiling": ceiling / 100}
             estimates.append((score, estimate))
             if group:
                 standings.append(array("Q", points))

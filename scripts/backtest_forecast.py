@@ -15,7 +15,7 @@ LAMBDA = Path(__file__).resolve().parents[1] / "backend" / "lambda"
 sys.path.insert(0, str(LAMBDA))
 # Import only the pure simulation and team normalization paths. No AWS client.
 sys.modules.setdefault("boto3", types.SimpleNamespace())
-from forecast_model import Ratings, Schedule, SAMPLES, frozen, nba, nfl, simulate
+from forecast_model import Ratings, Schedule, SAMPLES, frozen, nba, nfl, record_predictor as old_model, simulate
 from forecast_ratings import logistic
 
 
@@ -90,20 +90,6 @@ def fit(rows):
         if max(map(abs, delta)) < 1e-7:
             break
     return dict(zip(names, (round(w, 8) for w in weights)))
-
-
-def old_model(sport, totals, schedule):
-    length, prior = (17, 6) if sport == "nfl" else (82, 24)
-    odds = {}
-    for team, total in totals.items():
-        rate = (schedule.wins[team] + prior * total / length) / (schedule.played[team] + prior)
-        odds[team] = rate / (1 - rate)
-
-    def chance(a, b, home=True):
-        adjusted = odds[a] * (1.22 if home else 1)
-        return adjusted / (adjusted + odds[b])
-
-    return chance
 
 
 def new_schedule(sport, year, totals):
@@ -183,7 +169,7 @@ def playoff_field(sport, year, totals, games, weights, far_weights):
                               for g in regular if g.day >= cutoff]
         hits, titles = Counter(), Counter()
         offset = 2 * size - 1
-        for row in simulate(sport, {}, schedule, chance=chance, distant=distant, season=year):
+        for row in simulate(sport, {}, schedule, chance=chance, distant=distant, season=year, improved=False):
             hits.update(row[:size] + row[offset:offset + size])
             titles[row[-1]] += 1
         scores["field"].append(sum((hits[t] / SAMPLES - (t in actual)) ** 2 for t in totals) / len(totals))

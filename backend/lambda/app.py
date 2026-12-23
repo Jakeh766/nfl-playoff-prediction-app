@@ -2115,7 +2115,11 @@ def handler(event, context):
         from admin_analytics import handler as admin_handler
         return admin_handler(event, context)
     if event.get("source") == "aws.events" and event.get("detail-type") == "Scheduled Event":
-        return archive_completed_group_seasons()
+        archive = archive_completed_group_seasons()
+        if os.environ.get("CACHE_TABLE") and os.environ.get("RESULTS_TABLE"):
+            import forecast_tracking
+            forecast_tracking.settle_finished_seasons(context)
+        return archive
     sport = (event.get("queryStringParameters") or {}).get("sport", "nfl")
     if sport not in ("nfl", "nba"):
         return response(400, {"message": "Unknown sport"})
