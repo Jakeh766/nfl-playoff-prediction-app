@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
+/.backtest-cache/
 screenshots/
 .impeccable/review/
 terraform/**/.terraform/

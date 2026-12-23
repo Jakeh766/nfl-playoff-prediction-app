@@ -38,13 +38,13 @@ The displayed timestamp is the fetch time. Market quotes may be older.
   qualification prices. ESPN's public feeds have variable coverage, no
   guaranteed availability and no verified redistribution license. Review
   provider terms before commercial rollout.
-- Simulate 3,000 seasons with a repeatable random seed. Blend observed wins
-  with preseason win rates weighted as six NFL or 24 NBA games. Unpriced
-  matchups use the ratio of win odds with a 1.22 home multiplier, neutral
-  for the Super Bowl. These parameters are heuristics and have not been
-  backtested. Unsettled regular-season record ties use random ordering.
-  Remaining games assume a decisive winner. NBA schedules can be two games
-  short pending Cup scheduling. The Cup final is excluded.
+- Simulate 10,000 seasons with a repeatable random seed. For games without
+  prices, use league-specific ratings fitted on historical results. The
+  [five-season backtest](forecast-backtest.md) describes the weights, input
+  cutoffs, long-range estimates and limitations. Unsettled regular-season
+  record ties use random ordering. Remaining games assume a decisive winner.
+  NBA schedules can be two games short pending Cup scheduling. The Cup
+  final is excluded.
 - Honor locked seeds and winners. NFL division leaders get the top four
   seeds, with a first-round bye and divisional reseeding. NBA uses the Play-In,
   fixed first-round pairs and best-of-seven series including wins to date.
