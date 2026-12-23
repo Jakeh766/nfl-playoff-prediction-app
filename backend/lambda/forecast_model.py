@@ -4,13 +4,15 @@ import math
 import random
 import re
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import nba_results_updater as nba
 import results_updater as nfl
 from forecast import frozen, pack, result_key
+from forecast_ratings import Ratings, coefficients, regular_probability
 
-SAMPLES = 3000
+SAMPLES = 10_000
 FUTURES = "https://sports.core.api.espn.com/v2/sports/{}/leagues/{}/seasons/{}/futures?limit=100"
 
 
@@ -62,20 +64,42 @@ def markets(payload, team_ids):
                 break
 
 
+@dataclass
+class Schedule:
+    ratings: Ratings
+    wins: Counter = field(default_factory=Counter)
+    played: Counter = field(default_factory=Counter)
+    remaining: list = field(default_factory=list)
+    post: dict = field(default_factory=dict)
+    play_in: dict = field(default_factory=dict)
+    ids: dict = field(default_factory=dict)
+
+    def record(self, home, away, difference, regular=True):
+        self.ratings.record_game(home, away, difference)
+        if regular:
+            self.played.update((home, away))
+            self.wins[home] += 1 if difference > 0 else .5 if difference == 0 else 0
+            self.wins[away] += 1 if difference < 0 else .5 if difference == 0 else 0
+
+
 def schedule_inputs(events, sport):
     config = frozen(sport)
     normalize = nba.team_name if sport == "nba" else nfl.normalize_team
-    wins, played, ids, seen = Counter(), Counter(), {}, set()
-    remaining, post, play_in = [], {}, {}
+    inputs = Schedule(Ratings(sport, config["totals"]))
+    seen = set()
+    phases = (2, 3, 5) if sport == "nba" else (2, 3)
+    today = datetime.now(timezone.utc).date()
     for event in sorted(events, key=lambda e: e.get("date", "")):
         season = event.get("season", {})
         regular = season.get("type") == 2
-        if season.get("year") != config["season"] or season.get("type") not in (2, 3):
+        if season.get("year") != config["season"] or season.get("type") not in phases:
             continue
         if event["id"] in seen:
             continue
         seen.add(event["id"])
         game = event["competitions"][0]
+        if game.get("type", {}).get("abbreviation") == "ALLSTAR":
+            continue
         if sport == "nba" and (game.get("type", {}).get("abbreviation") == "CC" or
                                "cup championship" in str(game.get("notes", "")).lower()):
             continue  # The Cup final is an extra game outside the regular standings.
@@ -87,51 +111,38 @@ def schedule_inputs(events, sport):
                 raise
             continue  # Future playoff placeholders
         for team, side in ((home, "home"), (away, "away")):
-            ids[str(sides[side]["team"]["id"])] = team
+            inputs.ids[str(sides[side]["team"]["id"])] = team
         status = game["status"]["type"]
         if status.get("completed"):
-            if sport == "nba" and not regular and game.get("type", {}).get("abbreviation") not in nba.ROUNDS:
-                if sides["home"].get("winner") or sides["away"].get("winner"):
-                    play_in[frozenset((home, away))] = home if sides["home"].get("winner") else away
-            if regular:
-                h, a = int(sides["home"]["score"]), int(sides["away"]["score"])
-                played.update((home, away))
-                wins[home] += (1 if h > a else .5 if h == a else 0)
-                wins[away] += (1 if a > h else .5 if h == a else 0)
+            difference = int(sides["home"]["score"]) - int(sides["away"]["score"])
+            inputs.record(home, away, difference, regular)
+            if sport == "nba" and season["type"] == 5:
+                inputs.play_in[frozenset((home, away))] = home if difference > 0 else away
         elif regular:
-            remaining.append((home, away, home_probability(game)))
+            days = (datetime.fromisoformat(event["date"]).date() - today).days
+            inputs.remaining.append((home, away, home_probability(game), bool(game.get("neutralSite")), days))
         elif status.get("state") == "pre":
             probability = home_probability(game)
             if probability:
-                post.setdefault(frozenset((home, away)), (home, probability))
-    scheduled = played.copy()
-    for h, a, _ in remaining:
+                inputs.post.setdefault(frozenset((home, away)), (home, probability))
+    scheduled = inputs.played.copy()
+    for h, a, _, _, _ in inputs.remaining:
         scheduled.update((h, a))
     games = 82 if sport == "nba" else 17
     if any(abs(scheduled[t] - games) > (2 if sport == "nba" else 0) for t in config["totals"]):
         raise ValueError("Incomplete regular-season schedule")
-    return wins, played, remaining, post, play_in, ids
+    return inputs
 
 
-def simulate(sport, results, inputs, count=SAMPLES):
-    wins, played, remaining, post, play_in, _ = inputs
+def simulate(sport, results, inputs, count=SAMPLES, *, chance=None, distant=None, season=None):
     basketball = sport == "nba"
-    totals = frozen(sport)["totals"]
     conferences = nba.CONFIG["teams"] if basketball else {
         c: [t for t, (conf, _) in nfl.TEAM_INFO.items() if c == conf] for c in ("AFC", "NFC")}
-    rng = random.Random(f"{sport}-{frozen(sport)['season']}")
-    # Shrink observed records toward preseason win rates to temper small samples.
-    games, prior = (82, 24) if basketball else (17, 6)
-    strength = {}
-    for team, total in totals.items():
-        rate = (wins[team] + prior * total / games) / (played[team] + prior)
-        strength[team] = rate / (1 - rate)
-
-    def chance(a, b, home=True):
-        adjusted = strength[a] * (1.22 if home else 1)
-        return adjusted / (adjusted + strength[b])
-
-    fixtures = [(a, b, p or chance(a, b)) for a, b, p in remaining]
+    rng = random.Random(f"{sport}-{season or frozen(sport)['season']}")
+    chance = chance or inputs.ratings.predictor(coefficients(sport))
+    distant = distant or inputs.ratings.predictor(coefficients(sport, "eight_weeks"))
+    fixtures = [(a, b, p if p is not None else regular_probability(chance, distant, a, b, neutral, days))
+                for a, b, p, neutral, days in inputs.remaining]
     known = results.get("roundWinners", {})
     clinched = [set(known.get(k, [])) for k in ("wildCard", "divisional")]
     clinched.extend([set(known.get("conferenceChampions", {}).values()), {known.get("superBowlChampion")}])
@@ -146,9 +157,9 @@ def simulate(sport, results, inputs, count=SAMPLES):
                 if team in clinched[stage]:
                     return team
         pair = frozenset((a, b))
-        if stage < 0 and pair in play_in:
-            return play_in[pair]
-        line = post.get(pair)
+        if stage < 0 and pair in inputs.play_in:
+            return inputs.play_in[pair]
+        line = inputs.post.get(pair)
         target = 4 if basketball and stage >= 0 else 1
         scores = series.get(pair, {})
         x, y = scores.get(a, 0), scores.get(b, 0)
@@ -206,7 +217,7 @@ def simulate(sport, results, inputs, count=SAMPLES):
         return locked
 
     for _ in range(count):
-        final = wins.copy()
+        final = inputs.wins.copy()
         for a, b, p in fixtures:
             final[a if rng.random() < p else b] += 1
         outcome, finalists = [], []
@@ -239,12 +250,12 @@ def refresh(sport, schedule, table):
     path = "basketball" if sport == "nba" else "football"
     try:
         data = nfl.fetch_json(FUTURES.format(path, sport, config["season"]))
-        outright = list(markets(data, inputs[-1]))
+        outright = list(markets(data, inputs.ids))
     except Exception:
         logging.warning("%s futures unavailable, using schedule only", sport)
         outright = []
     snapshot = pack(sport, simulate(sport, results, inputs), outright)
     snapshot.update(season=key + 200000, settled=result_key(results),
                     updatedAt=datetime.now(timezone.utc).isoformat(),
-                    lines=sum(bool(p) for _, _, p in inputs[2]) + len(inputs[3]))
+                    lines=sum(bool(p) for _, _, p, _, _ in inputs.remaining) + len(inputs.post))
     table.put_item(Item=snapshot)

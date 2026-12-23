@@ -3,7 +3,6 @@ import copy
 import sys
 import types
 import unittest
-from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -13,6 +12,7 @@ sys.modules.setdefault("boto3", types.SimpleNamespace(resource=lambda name: None
 
 import forecast
 import forecast_model as model
+from forecast_ratings import logistic, regular_probability
 import test_nba
 import test_results_updater
 
@@ -21,6 +21,10 @@ app = test_nba.app
 
 def fixture(sport):
     return test_nba.prediction() if sport == "nba" else test_results_updater.prediction()
+
+
+def schedule(sport, **kwargs):
+    return model.Schedule(model.Ratings(sport, forecast.frozen(sport)["totals"]), **kwargs)
 
 
 def outcome(picks):
@@ -142,13 +146,12 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(prices, [(k, {"A": .5, "B": .5}) for k in ("title", "conference", "division")])
 
     def test_samples_lock_completed_games_reseed_nfl_and_use_fixed_nba_bracket(self):
-        inputs = (Counter(), Counter(), [], {}, {}, {})
         for sport, n in (("nfl", 7), ("nba", 8)):
             p = fixture(sport)
             c = next(iter(p["seeds"]))
             first = p["seeds"][c]
             locked = {"seeds": p["seeds"], "roundWinners": {"wildCard": [first[-1]]}}
-            for row in model.simulate(sport, locked, inputs, 80):
+            for row in model.simulate(sport, locked, schedule(sport), 80):
                 self.assertEqual(row[:n], first)
                 self.assertEqual(row[n], first[-1])
                 if sport == "nfl":
@@ -164,7 +167,7 @@ class ForecastTests(unittest.TestCase):
         first = p["seeds"]["AFC"]
         results = {"qualification": {first[0]: "e", first[4]: "y"},
                    "playoffTeams": {"AFC": [first[4]]}, "divisionWinners": {"AFC": {"East": first[1]}}}
-        for row in model.simulate("nfl", results, (Counter(), Counter(), [], {}, {}, {}), 100):
+        for row in model.simulate("nfl", results, schedule("nfl"), 100):
             self.assertNotIn(first[0], row)
             self.assertIn(first[4], row[4:7])
             self.assertIn(first[1], row[:4])
@@ -176,9 +179,73 @@ class ForecastTests(unittest.TestCase):
         a, b, c, d = teams[6:10]
         results = {"seeds": {"East": teams[:6]}, "playIn": {"East": [a, b, c, d]}}
         games = {frozenset((a, b)): b, frozenset((c, d)): c, frozenset((a, c)): c}
-        inputs = (Counter(), Counter(), [], {}, games, {})
+        inputs = schedule("nba", play_in=games)
         for row in model.simulate("nba", results, inputs, 20):
             self.assertEqual(row[6:8], [b, c])
+
+    def test_neutral_sites_have_no_home_edge_and_cutoffs_are_frozen(self):
+        for sport in ("nfl", "nba"):
+            ratings = model.Ratings(sport, {"a": 8, "b": 8})
+            weights = model.coefficients(sport)
+            before = ratings.predictor(weights)
+            ratings.record_game("a", "b", 14)
+            after = ratings.predictor(weights)
+            self.assertEqual(before("a", "b", False), .5)
+            self.assertGreater(before("a", "b"), .5)
+            self.assertGreater(after("a", "b", False), .5)
+            self.assertAlmostEqual(after("a", "b", False) + after("b", "a", False), 1)
+            x = ratings.matchup("a", "b", False)
+            self.assertAlmostEqual(after("a", "b"), logistic(sum(weights[k] * v for k, v in x.items())))
+
+    def test_regular_forecasts_blend_by_time_and_respect_quotes(self):
+        near, far = Mock(return_value=.8), Mock(return_value=.6)
+        for days, expected in [(-1, .8), (28, .7), (56, .6), (120, .6)]:
+            self.assertAlmostEqual(regular_probability(near, far, "a", "b", True, days), expected)
+        near.assert_called_with("a", "b", False)
+        far.assert_called_with("a", "b", False)
+        inputs = schedule("nfl", remaining=[("Denver Broncos", "Buffalo Bills", .4, False, 7)])
+        with patch.object(model, "regular_probability", side_effect=AssertionError):
+            self.assertEqual(len(list(model.simulate("nfl", {}, inputs, 1))), 1)
+
+    def test_form_margin_prior_and_schedule(self):
+        ratings = model.Ratings("nfl", {"a": 8, "b": 8, "c": 12, "d": 4})
+        for diff in (-10, 10):
+            ratings.record_game("a", "c", diff)
+            ratings.record_game("b", "d", -diff)
+        a, b = ratings.features("a"), ratings.features("b")
+        self.assertEqual(a["record"], b["record"])
+        self.assertEqual(a["margin"], b["margin"])
+        self.assertGreater(a["recent"], b["recent"])
+        self.assertGreater(a["schedule"], b["schedule"])
+        for _ in range(15):
+            ratings.record_game("a", "b", 40)
+        self.assertEqual(ratings.features("a")["preseason_start"], 0)
+        self.assertAlmostEqual(ratings.margin["a"], 15 * 2.8)
+
+    def test_play_in_feed_and_exhibitions_do_not_change_standings(self):
+        year = forecast.frozen("nba")["season"]
+        a, b = model.nba.CONFIG["teams"]["East"][:2]
+        def event(index, phase, kind):
+            game = {"type": {"abbreviation": kind}, "status": {"type": {"completed": True}},
+                    "competitors": [{"homeAway": side, "team": {"displayName": team, "id": team},
+                                     "score": points} for team, side, points in
+                                    [(a, "home", "112"), (b, "away", "117")]]}
+            return {"id": index, "season": {"year": year, "type": phase}, "competitions": [game]}
+
+        events = [event(i, 2, "STD") for i in range(82)]
+        events.extend([event(82, 2, "ALLSTAR"), event(83, 2, "CC"), event(84, 5, "STD"), events[0]])
+        config = {"season": year, "totals": {a: 41, b: 41}}
+        with patch.object(model, "frozen", return_value=config):
+            inputs = model.schedule_inputs(events, "nba")
+        self.assertEqual(inputs.play_in, {frozenset((a, b)): b})
+        self.assertEqual(inputs.wins[b], 82)
+        self.assertEqual(len(inputs.ratings.opponents[b]), 83)
+
+    def test_ten_thousand_draw_snapshot_fits_both_sports(self):
+        for sport in ("nfl", "nba"):
+            data = forecast.pack(sport, model.simulate(sport, {}, schedule(sport)), [])
+            self.assertEqual(data["count"], 10_000)
+            self.assertLess(len(data["samples"]) + len(data["weights"]), 380_000)
 
     def test_scheduled_worker_does_not_publish_partial_schedules(self):
         table = Mock()
