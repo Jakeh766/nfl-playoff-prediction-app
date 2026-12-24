@@ -4160,7 +4160,8 @@ body .home-hero {
 .home-overview .leaderboard-table { min-width: 0; width: 100%; }
 .home-overview .leaderboard-table :is(th,td) { padding: 10px 14px; }
 .home-overview .leaderboard-table :is(th,td):last-child { text-align: right; width: 80px; }
-.home-overview .leaderboard-table thead th:first-child { width: 66px; }
+.home-overview .leaderboard-table thead th:first-child { width: 66px; text-align: center; }
+.home-overview .leaderboard-table tbody th { width: auto; white-space: normal; overflow-wrap: anywhere; }
 .home-overview .leaderboard-status:has(+ .leaderboard-table-shell:not(.hidden)) { display: none; }
 @media (max-width: 760px) {
   body .home-hero, .home-overview { grid-template-columns: 1fr; gap: 32px; }
