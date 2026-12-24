@@ -25,6 +25,7 @@ class Element {
   close() { this.open = false; this.events.close?.(); }
   querySelector() { return this.children.find(node => node.className === 'group-card') || null; }
   append(...nodes) { this.children.push(...nodes); }
+  prepend(node) { this.children.unshift(node); }
   appendChild(node) { this.append(node); }
   replaceChildren(...nodes) { this.children = nodes; }
   setAttribute(name, value) { this.attributes[name] = value; }
@@ -331,6 +332,19 @@ test('restoring a cached page rechecks membership and disables the shortcut whil
   finish({ groups: [] }); await pending;
   assert.equal(context.state.groupsLoaded, true);
   assert.equal(node(navSelector).href, '/groups');
+});
+
+test('medals follow official rank through ties and alternate sort orders', () => {
+  const { context } = boot();
+  const body = new Element();
+  const entries = [30, 20, 10, 10, 5, 0].map((total, i) => ({ leaderboardName: String(i), total, projected: i }));
+  context.getLeaderboardSortState = () => ({ key: 'projected', direction: 'descending' });
+  context.renderLeaderboardRows(body, context.rankLeaderboardEntries(entries));
+  const ranks = body.children.map(row => row.children[0]);
+  assert.deepEqual(ranks.map(cell => cell.children[0].dataset.medal),
+    [undefined, undefined, 'bronze', 'bronze', 'silver', 'gold']);
+  assert.equal(ranks[2].attributes['aria-label'], 'Tied for rank 3');
+  assert.equal(ranks[2].children[0].children[0].textContent, 'T');
 });
 
 test('saved player rows show only an accessible player name and retain full-row activation', () => {

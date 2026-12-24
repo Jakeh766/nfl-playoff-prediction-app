@@ -149,14 +149,19 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
     if (hasPrediction) row.addEventListener("click", () => openPublicBracket(entry));
     const rank = document.createElement("td");
     rank.className = "leaderboard-rank";
-    rank.textContent = formatLeaderboardRank(entry.rank);
+    const place = document.createElement("span");
+    place.className = "leaderboard-place";
+    const medal = ["gold", "silver", "bronze"][entry.rank - 1];
+    if (medal) place.dataset.medal = medal;
+    place.textContent = formatLeaderboardRank(entry.rank);
     if (entry.tied) {
       const marker = document.createElement("span");
       marker.className = "leaderboard-tie";
       marker.textContent = "T";
-      rank.prepend(marker);
+      place.prepend(marker);
       rank.title = `Tied for rank ${entry.rank}`;
     }
+    rank.appendChild(place);
     rank.setAttribute("aria-label", rank.title || (entry.rank == null ? "Not yet ranked" : `Rank ${entry.rank}`));
 
     const player = document.createElement("th");
