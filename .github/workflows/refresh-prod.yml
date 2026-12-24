@@ -1,0 +1,78 @@
+name: Refresh NFL and NBA production projections
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  refresh:
+    name: Run and verify both production forecasts
+    if: github.ref == 'refs/heads/prod' && github.repository == 'Jakeh766/nfl-playoff-prediction-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    environment: prod
+    concurrency:
+      group: production-forecasts
+      cancel-in-progress: false
+    env:
+      AWS_REGION: us-east-1
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      UPDATER: nfl-playoff-predictor-results-updater
+    steps:
+      - name: Limit temporary credentials to the production updater
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow",
+            "Action":"lambda:InvokeFunction",
+            "Resource":"arn:aws:lambda:us-east-1:*:function:nfl-playoff-predictor-results-updater"}]}
+
+      - name: Run the scheduled results and forecast path
+        shell: bash
+        run: |
+          set -euo pipefail
+          caller="$(aws sts get-caller-identity --query Arn --output text)"
+          account="$(cut -d: -f5 <<< "$AWS_ROLE_ARN")"
+          [[ "$caller" == "arn:aws:sts::$account:assumed-role/nfl-playoff-predictor-prod-github-actions/"* ]]
+          echo "STARTED=$(date -u +%s)" >> "$GITHUB_ENV"
+          response="$RUNNER_TEMP/projections.json"
+          AWS_MAX_ATTEMPTS=1 aws lambda invoke --function-name "$UPDATER" \
+            --cli-read-timeout 150 --cli-binary-format raw-in-base64-out \
+            --payload '{"source":"aws.events"}' "$response" |
+            jq -e '.StatusCode == 200 and (.FunctionError == null)'
+          jq -e 'has("nfl") and has("nba")' "$response"
+
+      # The worker can retain a stale forecast on provider failure. Check the
+      # published timestamps and both modes after the leaderboard cache expires.
+      - name: Verify live NFL and NBA projected points
+        shell: bash
+        run: |
+          set -euo pipefail
+          for sport in nfl nba; do
+            board="$RUNNER_TEMP/$sport.json"
+            valid=false
+            for attempt in {1..9}; do
+              if curl -fsS --max-time 12 "https://predictplayoffs.com/api/leaderboard?sport=$sport" -o "$board" &&
+                jq -e --argjson start "$STARTED" '
+                  def score_ok:
+                    ([.projected,.total,.ceiling] | all(type == "number")) and
+                    (0 <= .total and .total <= .projected and .projected <= .ceiling);
+                  .forecast.count == 10000 and
+                  ((.forecast.updatedAt | split(".")[0] | sub("\\+00:00$"; "") | . + "Z" | fromdateiso8601) >= $start) and
+                  (.entries | length > 0) and
+                  all(.entries[]; (.scores.classic | score_ok) and (.scores.vegas | score_ok))
+                ' "$board" > /dev/null; then
+                jq -c --arg sport "$sport" '{sport:$sport,forecast:.forecast,entries:(.entries|length)}' "$board"
+                valid=true
+                break
+              fi
+              sleep 10
+            done
+            [[ "$valid" == true ]] || { echo "::error::$sport forecasts missing, invalid or stale"; exit 1; }
+          done

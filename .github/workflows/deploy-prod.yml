@@ -69,7 +69,18 @@ jobs:
           terraform -chdir=terraform/modules/app init -backend=false
           terraform -chdir=terraform/modules/app test
 
+  # The initial workflow-only push invokes the refresh without deploying the
+  # application. Subsequent refreshes use the manual action on prod.
+  refresh:
+    if: github.event.before == 'ea6ff1408d5af7100c14fb5c25fbab319a9930b4' && startsWith(github.event.head_commit.message, 'Enable manual NFL and NBA production forecasts [refresh-prod-only]')
+    needs: test
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/refresh-prod.yml
+
   deploy:
+    if: github.event.before != 'ea6ff1408d5af7100c14fb5c25fbab319a9930b4' || !startsWith(github.event.head_commit.message, 'Enable manual NFL and NBA production forecasts [refresh-prod-only]')
     name: Deploy prod
     needs: test
     runs-on: ubuntu-latest
