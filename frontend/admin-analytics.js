@@ -617,9 +617,10 @@
       list.dataset.count = String(items.length);
       for (const metric of items) {
         const item = element("div");
-        const value = element("dd", format(metric.value, metric.format));
+        const preparing = data.exportPreparing && metric.value === null;
+        const value = element("dd", preparing ? "Preparing…" : format(metric.value, metric.format));
         if (metric.value === null || metric.value === undefined) value.className = "analytics-metric-missing";
-        if (metric.note) value.append(element("span", metric.note, "analytics-metric-note"));
+        if (metric.note && !preparing) value.append(element("span", metric.note, "analytics-metric-note"));
         item.append(element("dt", metric.label), value);
         list.append(item);
       }
@@ -631,7 +632,8 @@
       if (data.range?.start < data.trackingStart) notice.push(data.range.end < data.trackingStart
         ? `Tracking began ${data.trackingStart} (UTC), after these dates. Choose a later range for sessions and pageviews.`
         : `Tracking began ${data.trackingStart} (UTC). Traffic totals cover only the measured days.`);
-      if (data.exportPending) notice.push("Session data is delayed. Showing unique visits by page while we retry.");
+      if (data.exportPreparing) notice.push("GoatCounter is preparing session data. Unique visits by page are available now.");
+      else if (data.exportPending) notice.push("Session data is delayed. See Definitions and coverage for details.");
       if (data.partialRange && data.exportAsOf?.slice(0, 10) < data.range?.end) notice.push("Data through " + data.exportAsOf.slice(0, 10) + " UTC.");
       section.append(element("p", notice.join(" "), "analytics-notice"));
     }
@@ -827,8 +829,13 @@
           return data?.retryAfter || data?.status === "unavailable";
         });
         status.textContent = `${available} of ${providers.length} reports available`;
-        if (!delayed.length || attempt >= 2) return;
-        status.textContent += " · Retrying in a minute";
+        if (!delayed.length) return;
+        if (attempt >= 2) {
+          status.textContent += " · Select Update reports to retry";
+          return;
+        }
+        const shortRetry = delayed.every(provider => loaded.get(provider).data.retryAfter === 30);
+        status.textContent += shortRetry ? " · Retrying in 30 seconds" : " · Retrying in a minute";
         retryTimer = window.setTimeout(async () => {
           if (denied || generation !== revision || start.value !== params.get("start") || end.value !== params.get("end")) return;
           try {
@@ -839,7 +846,7 @@
           } catch {
             if (generation === revision) status.textContent = "Refresh interrupted. Update reports to retry.";
           }
-        }, 62000);
+        }, shortRetry ? 32000 : 62000);
       }
       await refresh(providers, token, 0);
     } catch (error) {

@@ -359,7 +359,12 @@ For up to 24 hours a failed refresh can reuse the last success for that exact
 report and range with its original timestamp and an explicit warning. An open
 dashboard retries delayed reports twice. Traffic reads the hourly export first,
 using the stats endpoints only when it needs per-page fallback data. Config reloads after five minutes.
-Traffic export preparation retries after 30 seconds; failed exports use 60 seconds.
+GoatCounter builds exports in the background. On a pending export the backend
+can recheck the same ID up to three times within the first four seconds,
+including when the download returns HTTP 202. If the export is still running
+and no previous report covers those exact dates, Traffic shows **Preparing…**
+alongside unique visits per page. The dashboard retries after about 30 seconds
+when all delayed reports request it. Failures use the one-minute interval.
 An hourly export reservation is shared across environments, ranges and Lambda containers,
 including uncertain failed creation. Four requests/second and one bounded GET
 retry handle GoatCounter quotas; export creation is never retried.
