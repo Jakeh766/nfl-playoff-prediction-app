@@ -126,6 +126,12 @@ function addScoreBreakdown(total, row, entry, score, decimals) {
   total.replaceChildren(toggle);
 }
 
+const LEADERBOARD_SHIELD = `<svg class="leaderboard-shield" aria-hidden="true" focusable="false" viewBox="0 0 36 40">
+  <path fill="var(--shield-fill)" d="M1 4 Q18 -2 35 4 L35 19 Q35 32 18 39 Q1 32 1 19Z"/>
+  <path fill="none" stroke="var(--shield-edge)" stroke-width="1.25" d="M4 6 Q18 1.5 32 6 L32 19 Q32 30 18 36 Q4 30 4 19Z"/>
+  <path fill="currentColor" d="m14 28 4 1.6 4-1.6-4 4z"/>
+</svg>`;
+
 function renderLeaderboardRows(body, entries, mode = "classic") {
   leaderboardEntriesByBody.set(body, entries);
   leaderboardModeByBody.set(body, mode);
@@ -149,11 +155,23 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
     if (hasPrediction) row.addEventListener("click", () => openPublicBracket(entry));
     const rank = document.createElement("td");
     rank.className = "leaderboard-rank";
-    rank.textContent = formatLeaderboardRank(entry.rank);
-    rank.setAttribute(
-      "aria-label",
-      entry.rank == null ? "Not yet ranked" : `Rank ${entry.rank}`,
-    );
+    const place = document.createElement("span");
+    place.className = "leaderboard-place";
+    const medal = ["gold", "silver", "bronze"][entry.rank - 1];
+    if (medal) {
+      place.dataset.medal = medal;
+      place.innerHTML = LEADERBOARD_SHIELD;
+    }
+    if (entry.tied) {
+      const marker = document.createElement("span");
+      marker.className = "leaderboard-tie";
+      marker.textContent = "T";
+      place.appendChild(marker);
+      rank.title = `Tied for rank ${entry.rank}`;
+    }
+    place.append(formatLeaderboardRank(entry.rank));
+    rank.appendChild(place);
+    rank.setAttribute("aria-label", rank.title || (entry.rank == null ? "Not yet ranked" : `Rank ${entry.rank}`));
 
     const player = document.createElement("th");
     player.scope = "row";

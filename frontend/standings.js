@@ -127,7 +127,7 @@ function rankLeaderboardEntries(entries, mode = "classic") {
     );
   });
   let previous = "", rank = null;
-  return ordered.map((entry, index) => {
+  const ranked = ordered.map((entry, index) => {
     const total = leaderboardSortValue(entry, "total", mode);
     const result = JSON.stringify(["total", "field", "playoffs"].map(key => leaderboardSortValue(entry, key, mode)));
     if (result !== previous) rank = index + 1;
@@ -135,9 +135,17 @@ function rankLeaderboardEntries(entries, mode = "classic") {
     return {
       ...entry,
       rank: total != null && total > 0 ? rank : null,
+      tied: false,
       scoringMode: mode,
     };
   });
+  // Resolve ties before sorting by other columns or trimming the home preview.
+  for (let i = 1; i < ranked.length; i++) {
+    if (ranked[i].rank != null && ranked[i].rank === ranked[i - 1].rank) {
+      ranked[i - 1].tied = ranked[i].tied = true;
+    }
+  }
+  return ranked;
 }
 
 function formatLeaderboardScore(value, decimals = 0) {
@@ -150,7 +158,6 @@ function formatLeaderboardScore(value, decimals = 0) {
 
 function formatLeaderboardRank(rank) {
   if (!Number.isInteger(rank) || rank < 1) return "—";
-  if (rank <= 3) return ["🥇", "🥈", "🥉"][rank - 1];
   return String(rank);
 }
 

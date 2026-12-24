@@ -73,10 +73,10 @@ test('zero-score players remain alphabetized and unranked', () => {
   );
 });
 
-test('podium places use medals and later places use numbers', () => {
-  assert.equal(vm.runInContext('formatLeaderboardRank(1)', context), '🥇');
-  assert.equal(vm.runInContext('formatLeaderboardRank(2)', context), '🥈');
-  assert.equal(vm.runInContext('formatLeaderboardRank(3)', context), '🥉');
+test('all ranked places use plain numbers', () => {
+  assert.equal(vm.runInContext('formatLeaderboardRank(1)', context), '1');
+  assert.equal(vm.runInContext('formatLeaderboardRank(2)', context), '2');
+  assert.equal(vm.runInContext('formatLeaderboardRank(3)', context), '3');
   assert.equal(vm.runInContext('formatLeaderboardRank(4)', context), '4');
   assert.equal(vm.runInContext('formatLeaderboardRank(null)', context), '—');
 });
@@ -140,7 +140,19 @@ test('identical scoring results share competition ranks in both scoring modes', 
   ];
   for (const mode of ['classic', 'vegas']) {
     assert.deepEqual(Array.from(vm.runInContext(`rankLeaderboardEntries(tied, '${mode}').map(entry => entry.rank)`, context)), [1, 1, 3, null]);
+    assert.deepEqual(Array.from(vm.runInContext(`rankLeaderboardEntries(tied, '${mode}').map(entry => entry.tied)`, context)), [true, true, false, false]);
   }
+});
+
+test('tie markers survive sorting and preview cutoffs but skip zero scores', () => {
+  const ranked = context.rankLeaderboardEntries([15, 15, 15, 10, 0, 0].map((total, index) => ({
+    total, leaderboardName: String(index), projected: [40, 10, 20, 30, 60, 50][index],
+  })));
+  assert.equal(ranked.slice(0, 1)[0].tied, true);
+  const sorted = context.sortLeaderboardEntries(ranked, { key: 'projected', direction: 'descending' });
+  assert.deepEqual(Array.from(sorted, e => [e.rank, e.tied]), [
+    [null, false], [null, false], [1, true], [4, false], [1, true], [1, true],
+  ]);
 });
 
 test('projected points and group win chances sort independently of official rank', () => {
