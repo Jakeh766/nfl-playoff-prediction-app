@@ -14,7 +14,8 @@ function createPublicTeamPick(team, selected) {
 
   const name = document.createElement("strong");
   name.className = "team-name";
-  name.textContent = team?.name || "TBD";
+  name.textContent = team ? getTeamNickname(team.name) : "TBD";
+  if (team) name.title = team.name;
 
   const check = document.createElement("span");
   check.className = "pick-check";
@@ -26,10 +27,7 @@ function createPublicTeamPick(team, selected) {
 function createPublicGameCard(conference, game, bracket) {
   const card = document.createElement("article");
   card.className = "game-card public-game-card";
-  const title = document.createElement("div");
-  title.className = "game-title";
-  title.textContent = game.title;
-  card.appendChild(title);
+  card.setAttribute("aria-label", game.title);
   const selected = bracket.picks?.[conference]?.[game.id] || "";
   teamsInBracketDisplayOrder(game.teams).forEach((team) => {
     card.appendChild(createPublicTeamPick(team, selected));
@@ -116,18 +114,28 @@ function renderPublicBracket(bracket, scoringMode = "classic") {
   name.textContent = championName;
   champion.appendChild(name);
   elements.publicBracketContent.append(conferences, champion);
-  if (typeof createPredictionShareButton === "function") {
-    const actions = document.createElement("div");
-    actions.className = "saved-card-actions";
-    const isOwn = state.signedIn && state.leaderboardName === bracket.leaderboardName;
-    const picks = createPredictionShareButton(bracket.leaderboardName, "picks", scoringMode);
-    actions.appendChild(picks);
-    if (score.possible > 0) {
-      const results = createPredictionShareButton(bracket.leaderboardName, "results", scoringMode,
-        isOwn ? "Share my results" : "Share results");
-      actions.appendChild(results);
-    }
-    elements.publicBracketContent.appendChild(actions);
+  const actions = document.createElement("div");
+  actions.className = "saved-card-actions";
+  actions.dataset.owner = bracket.leaderboardName || "";
+  actions.dataset.mode = scoringMode;
+  actions.dataset.hasResults = String(score.possible > 0);
+  elements.publicBracketContent.appendChild(actions);
+  updatePublicBracketSharing();
+}
+
+// A direct bracket link can finish loading before the signed-in profile.
+function updatePublicBracketSharing() {
+  const actions = elements.publicBracketContent?.querySelector(".saved-card-actions");
+  if (!actions) return;
+  const { owner, mode, hasResults } = actions.dataset;
+  const canShare = () => Boolean(owner && state.signedIn && state.leaderboardName === owner &&
+    actions.isConnected && elements.publicBracketDialog.open);
+  actions.replaceChildren();
+  actions.hidden = !canShare();
+  if (actions.hidden) return;
+  actions.appendChild(createPredictionShareButton(owner, "picks", mode, "Share bracket", { canShare }));
+  if (hasResults === "true") {
+    actions.appendChild(createPredictionShareButton(owner, "results", mode, "Share my results", { canShare }));
   }
 }
 

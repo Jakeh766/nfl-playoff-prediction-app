@@ -1,10 +1,57 @@
+function updateHomeAction() {
+  if (PAGE !== "home") return;
+  const action = document.getElementById("home-action");
+  const saved = state.signedIn && state.leaderboardName && state.leaderboard?.entries?.some(
+    entry => entry.leaderboardName === state.leaderboardName && entry.hasPrediction !== false);
+  let draft = false;
+  const season = state.predictionWindow?.season;
+  if (season && !state.predictionsLocked) {
+    try {
+      const owner = state.signedIn && decodeJwtPayload(loadAuthSession()?.accessToken).sub;
+      draft = Boolean(state.signedIn
+        ? owner && localStorage.getItem(`picks.draft.${owner}.${SPORT}.${season}`)
+        : sessionStorage.getItem(`picks.guest.${SPORT}.${season}`));
+    } catch { /* Storage can be disabled. The editor still works. */ }
+  }
+  const standings = state.predictionsLocked && !saved;
+  action.textContent = standings ? "View standings" : draft ? "Resume draft"
+    : saved ? "View my bracket" : "Make my picks";
+  action.href = standings ? routeHref("/leaderboard")
+    : routeHref("/picks") + (draft ? "#resume-draft" : saved ? "#saved" : "");
+}
+
+function renderHomeGroups() {
+  if (PAGE !== "home") return;
+  const list = document.getElementById("home-memberships");
+  const groups = state.signedIn && state.groupsLoaded
+    ? state.groups.filter(group => (group.sports || ["nfl"]).includes(SPORT)).slice(0, 3) : [];
+  list.replaceChildren();
+  document.getElementById("home-group-start").hidden = Boolean(groups.length);
+  for (const group of groups) {
+    const link = document.createElement("a");
+    link.href = groupPageUrl(group.groupId);
+    const name = document.createElement("strong");
+    name.textContent = group.groupName;
+    const stats = document.createElement("span");
+    stats.textContent = "View standings";
+    link.append(name, stats);
+    list.append(link);
+    apiRequest(`/api/groups/${encodeURIComponent(group.groupId)}/leaderboard`).then(board => {
+      if (!link.isConnected || !state.signedIn) return;
+      const count = board.members.length;
+      const rank = groupCurrentRank(board);
+      stats.textContent = rank ? `#${rank} of ${count}` : `${count} ${count === 1 ? "member" : "members"}`;
+    }).catch(() => {}); // Keep a working link if the preview is unavailable.
+  }
+}
+
 function renderLeaderboard() {
+  updateHomeAction();
   const leaderboard = state.leaderboard;
   const mode = state.leaderboardScoringMode || "classic";
   const entries = rankLeaderboardEntries(leaderboard?.entries || [], mode);
   elements.leaderboardTableShell.classList.toggle("hidden", !entries.length);
   elements.emptyLeaderboard.classList.toggle("hidden", Boolean(entries.length));
-  updateLeaderboardScoreHeading(elements.leaderboardBody, mode);
   renderLeaderboardRows(elements.leaderboardBody, entries, mode);
 
   if (leaderboard) elements.leaderboardStatus.textContent = seasonStatusText(leaderboard.status);

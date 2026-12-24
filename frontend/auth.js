@@ -174,7 +174,7 @@ async function finishPasswordSignIn(email, password) {
   await refreshProfile();
   if (PAGE === "picks") {
     await refreshSavedPrediction();
-    if (loadAuthSession() && !state.bracketBuilt) openPrediction();
+    if (loadAuthSession()) initializeEditorSession();
   } else if (PAGE === "groups") {
     await refreshGroups();
   }
@@ -479,6 +479,14 @@ function currentUserEmail() {
 }
 
 function renderLeaderboardProfile() {
+  if (typeof highlightLeaderboardPlayer === "function") highlightLeaderboardPlayer();
+  if (typeof updateHomeAction === "function") updateHomeAction();
+  if (elements.headerAccount && state.signedIn) {
+    const initials = (state.leaderboardName || "").trim().split(/\s+/).slice(0, 2)
+      .map(part => Array.from(part)[0]).join("");
+    elements.headerAccount.textContent = initials?.toUpperCase() || "Me";
+  }
+  if (typeof updatePublicBracketSharing === "function") updatePublicBracketSharing();
   elements.signedInPanel?.classList.toggle("hidden", !state.signedIn);
   elements.accountLeaderboardName.textContent =
     state.leaderboardName || "Not set yet";
@@ -488,6 +496,7 @@ function renderLeaderboardProfile() {
 }
 
 function renderAuthentication(signedIn) {
+  const leavingEditor = PAGE === "picks" && state.signedIn && !signedIn;
   state.signedIn = signedIn;
   if (PAGE === "picks" && signedIn) state.predictionLoading = true;
   state.userEmail = signedIn ? currentUserEmail() : "";
@@ -500,7 +509,9 @@ function renderAuthentication(signedIn) {
   }
   elements.accountAuthView.classList.toggle("hidden", signedIn);
   elements.accountSettingsView.classList.toggle("hidden", !signedIn);
-  elements.headerAccount.textContent = signedIn ? "Account" : "Sign in";
+  elements.headerAccount.textContent = signedIn ? "Me" : "Sign in";
+  elements.headerAccount.setAttribute("aria-label", signedIn ? "Account" : "Sign in");
+  elements.headerAccount.title = signedIn ? "Account" : "Sign in";
   elements.accountEmail.textContent = state.userEmail;
   document.body.classList.toggle("signed-in", signedIn);
   if (typeof renderHomeGroupInvite === "function") renderHomeGroupInvite();
@@ -520,6 +531,12 @@ function renderAuthentication(signedIn) {
     state.groupSummaries = {};
   }
   renderLeaderboardProfile();
+  if (!signedIn && typeof renderHomeGroups === "function") renderHomeGroups();
+  if (leavingEditor) {
+    resetEditorSession();
+    loadPredictionIntoEditor(false, null);
+    initializeEditorSession();
+  }
   if (PAGE === "picks") updateSaveState();
   if (!signedIn && typeof renderGroups === "function") renderGroups();
   updateGroupsNavigation();
@@ -675,6 +692,14 @@ async function submitDeleteAccount(event) {
     await requestCognito("DeleteUser", { AccessToken: accessToken });
     window.siteAnalytics?.track("account_deleted");
 
+    try {
+      const owner = decodeJwtPayload(accessToken).sub;
+      if (owner) {
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith(`picks.draft.${owner}.`)) localStorage.removeItem(key);
+        }
+      }
+    } catch { /* A browser storage error must not interrupt sign-out. */ }
     localStorage.removeItem(TRUSTED_ANALYTICS_KEY);
     clearAuthSession();
     state.savedPrediction = null;

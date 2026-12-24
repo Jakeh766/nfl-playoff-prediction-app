@@ -69,7 +69,7 @@ def parse_games(payload):
     return games
 
 
-def final_regular_seeds(standings):
+def final_regular_seeds(standings, play_in=None):
     seeds = {}
     for group in standings.get("children", []):
         conference = group.get("abbreviation")
@@ -92,6 +92,8 @@ def final_regular_seeds(standings):
             if rank not in range(1, 16) or rank in ranked:
                 raise ValueError("Invalid NBA seed rankings")
             ranked[rank] = name
+        if play_in is not None:
+            play_in[conference] = [ranked[index] for index in range(7, 11)]
         seeds[conference] = [ranked[index] for index in range(1, 7)] + ["", ""]
     if set(seeds) != set(CONFIG["teams"]):
         raise ValueError("Missing NBA conference")
@@ -100,8 +102,10 @@ def final_regular_seeds(standings):
 
 def build_results(current, games, standings, now):
     stored = {**(current or {}).get("processedGames", {}), **games}
-    seeds = final_regular_seeds(standings)
+    play_in = {}
+    seeds = final_regular_seeds(standings, play_in)
     if seeds is None:
+        play_in = (current or {}).get("playIn", {})
         seeds = copy.deepcopy((current or {}).get("seeds", {c: [""] * 8 for c in CONFIG["teams"]}))
     series = {}
     for game in stored.values():
@@ -144,7 +148,7 @@ def build_results(current, games, standings, now):
     return {"season": RESULTS_KEY, "sport": "nba", "updatedAt": now,
             "status": "Final" if winners["superBowlChampion"] else "Season in progress",
             "seeds": seeds, "playoffTeams": {c: [t for t in teams if t] for c, teams in seeds.items()},
-            "divisionWinners": {}, "roundWinners": winners, "processedGames": stored,
+            "divisionWinners": {}, "roundWinners": winners, "processedGames": stored, "playIn": play_in,
             "source": {"provider": "ESPN public site API", "standingsUrl": STANDINGS_URL}}
 
 

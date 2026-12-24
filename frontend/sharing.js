@@ -1,5 +1,5 @@
 import { createShareModel, nativeSharePayload, shareImageFilename } from "./share-model.js";
-import { renderShareCard, canvasPng } from "./share-card.js";
+import { loadShareAssets, renderShareCard, canvasPng } from "./share-card.js";
 
 // The PNG remains available in the preview if the browser blocks a download.
 // A download cannot report OS completion, so acknowledge only that it started.
@@ -36,6 +36,10 @@ export async function openShareCard(context) {
   dialog.innerHTML = `
     <div class="dialog-heading"><h2 id="prediction-share-title">${model.kind === "results" ? "Share my results" : "Share bracket"}</h2>
       <button class="dialog-close" type="button" aria-label="Close sharing">×</button></div>
+    <fieldset class="share-themes" aria-label="Image theme">
+      <button type="button" data-theme="light">Light</button>
+      <button type="button" data-theme="dark">Dark</button>
+    </fieldset>
     <div class="prediction-share-preview" aria-busy="true"></div>
     <p class="dialog-message" role="status" aria-live="polite">Generating your image…</p>
     <div class="dialog-actions">
@@ -43,6 +47,13 @@ export async function openShareCard(context) {
       <button class="button button-secondary" data-share-download type="button" disabled>Download bracket image</button>
     </div>
     <p class="prediction-share-help" hidden></p>`;
+  const themes = dialog.querySelector(".share-themes");
+  const options = [...themes.querySelectorAll("button")];
+  let theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  try {
+    const saved = localStorage.getItem("bracketImageTheme");
+    if (["light", "dark"].includes(saved)) theme = saved;
+  } catch { /* Storage can be disabled. */ }
   const preview = dialog.querySelector(".prediction-share-preview");
   const status = dialog.querySelector('[role="status"]');
   const native = dialog.querySelector("[data-share-native]");
@@ -73,6 +84,7 @@ export async function openShareCard(context) {
       return;
     }
     nativePending = true;
+    themes.disabled = true;
     native.disabled = true;
     native.setAttribute("aria-busy", "true");
     status.textContent = "";
@@ -86,6 +98,7 @@ export async function openShareCard(context) {
       }
     } finally {
       nativePending = false;
+      themes.disabled = false;
       native.removeAttribute("aria-busy");
       native.disabled = !nativeSharePayload(model, file, navigator);
     }
@@ -105,38 +118,53 @@ export async function openShareCard(context) {
   });
   dialog.showModal();
   track("share_card_opened");
-  try {
-    const canvas = await renderShareCard(model, { logoUrl: context.logoUrl });
-    if (!dialog.open) return;
-    const blob = await canvasPng(canvas);
-    if (!dialog.open) return;
-    imageUrl = URL.createObjectURL(blob);
-    const image = document.createElement("img");
-    image.alt = canvas.getAttribute("aria-label");
-    image.width = canvas.width;
-    image.height = canvas.height;
-    image.src = imageUrl;
-    // The preview uses the exact bytes that will be shared or downloaded.
-    await image.decode();
-    if (!dialog.open) return;
-    preview.appendChild(image);
-    file = typeof File === "function" ? new File([blob], filename, { type: "image/png" }) : null;
-    track("share_image_generated");
-    download.disabled = false;
-    const canShareImage = Boolean(nativeSharePayload(model, file, navigator));
-    native.hidden = !canShareImage;
-    native.disabled = !canShareImage;
-    help.textContent = usesIosImageSaving(navigator) ? "Downloads go to Files. Touch and hold the image for save options." : "";
-    help.hidden = !help.textContent;
-    status.textContent = "";
-    // Slow assets can outlast transient activation. Do not force a share call
-    // after it expires; the visible button supplies a fresh gesture instead.
-    if (canShareImage && navigator.userActivation?.isActive) void shareImage();
-    else if (canShareImage) native.focus();
-    else download.focus();
-  } catch (_error) {
-    if (dialog.open) status.textContent = "Could not generate your bracket image. Close this window and try again.";
-  } finally {
-    preview.setAttribute("aria-busy", "false");
+  const assets = loadShareAssets(model, context.logoUrl);
+  options.forEach(button => button.addEventListener("click", () => {
+    if (theme === button.dataset.theme && file) return;
+    theme = button.dataset.theme;
+    try { localStorage.setItem("bracketImageTheme", theme); } catch { /* Session only. */ }
+    void generate();
+  }));
+  await generate();
+
+  async function generate() {
+    options.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.theme === theme)));
+    themes.disabled = native.disabled = download.disabled = true;
+    preview.setAttribute("aria-busy", "true");
+    status.textContent = "Generating your image…";
+    releaseShareImageUrl(imageUrl, downloadStarted);
+    file = imageUrl = null;
+    downloadStarted = false;
+    preview.replaceChildren();
+    try {
+      const canvas = await renderShareCard(model, { assets, theme });
+      if (!dialog.open) return;
+      const blob = await canvasPng(canvas);
+      if (!dialog.open) return;
+      imageUrl = URL.createObjectURL(blob);
+      const image = document.createElement("img");
+      image.alt = canvas.getAttribute("aria-label");
+      image.width = canvas.width;
+      image.height = canvas.height;
+      image.src = imageUrl;
+      // The preview uses the exact bytes that will be shared or downloaded.
+      await image.decode();
+      if (!dialog.open) return;
+      preview.appendChild(image);
+      file = typeof File === "function" ? new File([blob], filename, { type: "image/png" }) : null;
+      track("share_image_generated");
+      download.disabled = false;
+      const canShareImage = Boolean(nativeSharePayload(model, file, navigator));
+      native.hidden = !canShareImage;
+      native.disabled = !canShareImage;
+      help.textContent = usesIosImageSaving(navigator) ? "Downloads go to Files. Touch and hold the image for save options." : "";
+      help.hidden = !help.textContent;
+      status.textContent = "";
+    } catch (_error) {
+      if (dialog.open) status.textContent = "Could not generate your bracket image. Close this window and try again.";
+    } finally {
+      themes.disabled = false;
+      preview.setAttribute("aria-busy", "false");
+    }
   }
 }

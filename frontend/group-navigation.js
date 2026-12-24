@@ -61,6 +61,7 @@ async function refreshGroupMemberships() {
     state.groups = [...new Map(payloads.flatMap(payload => payload.groups || []).map(group => [group.groupId, group])).values()]
       .sort((a, b) => a.groupName.localeCompare(b.groupName));
     state.groupsLoaded = true;
+    if (typeof renderHomeGroups === "function") renderHomeGroups();
     updateGroupsNavigation();
     return true;
   } catch (error) {

@@ -1,0 +1,48 @@
+{
+  "nfl": {
+    "trained_through": 2025,
+    "games": 2629,
+    "weights": {
+      "home": 0.21777724,
+      "preseason_start": 1.07926928,
+      "preseason_end": 0.14999648,
+      "record": 0.30834474,
+      "margin": 0.25969658,
+      "schedule": 0.07215971,
+      "recent": 0.41582976
+    },
+    "eight_week_games": 1426,
+    "eight_weeks": {
+      "home": 0.24380021,
+      "preseason_start": 0.81440152,
+      "preseason_end": 0.0,
+      "record": 0.18414238,
+      "margin": 0.48268259,
+      "schedule": 0.09775822,
+      "recent": 0.0
+    }
+  },
+  "nba": {
+    "trained_through": 2026,
+    "games": 11979,
+    "weights": {
+      "home": 0.29312971,
+      "preseason_start": 0.57938038,
+      "preseason_end": 0.1995518,
+      "record": 0.16912511,
+      "margin": 0.44198387,
+      "schedule": 0.96101355,
+      "recent": 0.75570363
+    },
+    "eight_week_games": 7975,
+    "eight_weeks": {
+      "home": 0.25783247,
+      "preseason_start": 0.57810409,
+      "preseason_end": 0.10308462,
+      "record": 0.50932551,
+      "margin": 0.62528536,
+      "schedule": 0.94991287,
+      "recent": 0.0446813
+    }
+  }
+}

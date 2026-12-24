@@ -137,6 +137,23 @@ jobs:
             --groups-table "$(terraform -chdir=terraform/envs/dev output -raw groups_table)" \
             --region "$AWS_REGION"
 
+      - name: Run requested NFL and NBA projections on dev
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[refresh-dev-projections]')
+        shell: bash
+        run: |
+          set -euo pipefail
+          caller="$(aws sts get-caller-identity --query Arn --output text)"
+          role="${AWS_ROLE_ARN##*/}"
+          [[ "$caller" == "arn:aws:sts::$(cut -d: -f5 <<< "$AWS_ROLE_ARN"):assumed-role/$role/"* ]]
+          updater="$(terraform -chdir=terraform/envs/dev output -raw results_updater_function)"
+          [[ "$updater" == 'nfl-playoff-predictor-dev-results-updater' ]]
+          # Use the scheduled path. An empty payload runs only NFL results.
+          response="$RUNNER_TEMP/dev-projections.json"
+          aws lambda invoke --function-name "$updater" --cli-read-timeout 140 \
+            --cli-binary-format raw-in-base64-out --payload '{"source":"aws.events"}' \
+            "$response" | jq -e '.StatusCode == 200 and (.FunctionError == null)'
+          jq -e 'has("nfl") and has("nba")' "$response"
+
       - name: Publish deployment URLs
         shell: bash
         run: |

@@ -49,7 +49,7 @@ function boot() {
     location.pathname = parsed.pathname; location.search = parsed.search;
   };
   const context = vm.createContext({
-    document: { title: '', createElement: () => new Element(), querySelector: selector => selector === 'dialog[open]' ? null : node(selector), getElementById: id => node(`#${id}`),
+    document: { title: '', addEventListener() {}, createElement: () => new Element(), querySelector: selector => selector === 'dialog[open]' ? null : node(selector), getElementById: id => node(`#${id}`),
       querySelectorAll: selector => selector === '[data-group-view]' ? tabs : selector === '[data-commissioner-only]' ? [node('#commissioner-section')] : [], body: new Element() },
     state: { signedIn: true, groupsLoaded: true, groups: [group], activeGroupId: 'g', groupSummaries: {}, groupLeaderboard: { members: [
       { userId: 'a', displayName: 'Alice', isCommissioner: true, isCurrentUser: true, hasPrediction: true },
@@ -88,7 +88,7 @@ test('Groups owns its page and controls while the leaderboard stays public', () 
   assert.doesNotMatch(read('leaderboard.html'), /groups-leaderboard|group-settings|group-tabs|id="create-group"/);
   assert.doesNotMatch(leaderboard, /function refreshGroups|function submitGroup/);
   for (const file of ['index.html', 'nba.html']) {
-    assert.match(read(file), /href="\/groups" data-clean-route="\/groups">View groups/);
+    assert.match(read(file), /href="\/groups" data-clean-route="\/groups">View all/);
     assert.match(read(file), /src="\/group-actions.js/);
     assert.doesNotMatch(read(file), /src="\/groups.js/);
   }
@@ -142,12 +142,14 @@ test('shared renderer does not open a bracket for missing predictions', () => {
   assert.equal(button.attributes['aria-label'], undefined);
   assert.equal(row.dataset.hasPrediction, 'false');
   assert.equal(row.events.click, undefined);
-  assert.equal(row.children[5].textContent, '—');
+  assert.equal(row.children.length, 5);
+  assert.equal(row.children[3].textContent, '—');
+  assert.equal(row.children[4].textContent, '—');
 });
 
 test('rendered primary navigation keeps the requested order, names, active page and sport scope', () => {
   const shell = read('shell.js');
-  for (const page of ['picks', 'groups', 'leaderboard', 'scoring']) for (const nba of [false, true]) {
+  for (const page of ['home', 'picks', 'groups', 'leaderboard', 'scoring']) for (const nba of [false, true]) {
     const selected = [];
     const header = { innerHTML: '', querySelector: selector => ({ setAttribute: (key, value) => selected.push([selector, key, value]) }) };
     vm.runInNewContext(shell.slice(0, shell.indexOf('const dialogs =')), {
@@ -155,8 +157,8 @@ test('rendered primary navigation keeps the requested order, names, active page 
       window: { location: { hostname: 'example.com', hash: '' } }, sportUrl: path => path + (nba ? '?sport=nba' : ''),
     });
     const nav = header.innerHTML.match(/<nav class="primary-nav"[\s\S]*?<\/nav>/)[0];
-    assert.deepEqual([...nav.matchAll(/data-nav-page="([^"]+)">([^<]+)/g)].map(match => [match[1], match[2]]),
-      [['picks', 'My Picks'], ['groups', 'Groups'], ['leaderboard', 'Leaderboard'], ['scoring', 'Scoring']]);
+    assert.deepEqual([...nav.replace(/<svg[\s\S]*?<\/svg>|<span>/g, "").matchAll(/data-nav-page="([^"]+)">([^<]+)/g)].map(match => [match[1], match[2]]),
+      [['home', 'Home'], ['picks', 'My Picks'], ['groups', 'Groups'], ['leaderboard', 'Leaderboard'], ['scoring', 'Scoring']]);
     assert.deepEqual(selected, [[`[data-nav-page="${page}"]`, 'aria-current', 'page']]);
     assert.match(nav, new RegExp(`href="/groups${nba ? '\\?sport=nba' : ''}"`));
   }
@@ -420,7 +422,7 @@ test('group hub shows sport-scoped season, commissioner, complete member count a
   assert.equal(node('#group-header-member-count').textContent, '2');
   assert.equal(node('#group-header-commissioner').textContent, 'Alice (You)');
   assert.equal(node('#group-season-label').textContent, 'NFL · 2026 season');
-  assert.equal(node('#group-standings-summary').textContent, '1 of 2 members have a prediction for NFL.');
+  assert.equal(node('#group-standings-summary').textContent, '1 of 2 brackets saved');
   assert.equal(node('#group-personal-rank').textContent, 'Your rank #1');
   assert.equal(node('#commissioner-section').classes.has('hidden'), false);
   context.IS_NBA = true; context.SPORT = 'nba';
@@ -708,11 +710,9 @@ test('group cards show metadata, commissioner role, all members and tied persona
   assert.match(node('#group-cards').children[0].children[2].textContent, /No rank yet/);
 });
 
-test('Groups directory copy stays sport-neutral and is excluded from NBA text replacement', () => {
-  const paragraph = read('groups.html').match(/<p\b[^>]*class="groups-directory-copy"[^>]*>([^<]+)<\/p>/)[0];
-  assert.match(paragraph, /\bdata-no-sport-copy\b/);
-  const copy = paragraph.match(/>([^<]+)<\/p>/)[1];
-  assert.equal(copy, 'All your groups in one place. Open a group to follow the season or manage your competition.');
+test('Groups directory protects user-entered group names from NBA text replacement', () => {
+  assert.match(read('groups.html'), /id="group-cards"[^>]*data-no-sport-copy/);
+  const copy = 'NFL playoff crew';
   const protectedNode = { nodeValue: copy, parentElement: { closest: selector => selector.includes('[data-no-sport-copy]') ? {} : null } };
   const sportNode = { nodeValue: 'NFL Leaderboard', parentElement: { closest: () => null } };
   const walker = { nextNode() { this.currentNode = this.nodes.shift(); return Boolean(this.currentNode); } };
@@ -724,7 +724,6 @@ test('Groups directory copy stays sport-neutral and is excluded from NBA text re
   context.applyNbaPresentation();
   assert.equal(protectedNode.nodeValue, copy);
   assert.equal(sportNode.nodeValue, 'NBA Leaderboard');
-  // Future sport names in this paragraph must also stay untouched.
   protectedNode.nodeValue = 'NFL and NBA';
   walker.nodes = [protectedNode];
   context.applyNbaPresentation();

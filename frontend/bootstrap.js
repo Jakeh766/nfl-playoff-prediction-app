@@ -204,8 +204,6 @@ async function initializeAuthentication() {
     await refreshProfile();
     if (PAGE === "picks") {
       await refreshSavedPrediction();
-      if (!loadAuthSession()) return;
-      openPrediction(false);
     } else if (PAGE === "groups") {
         await refreshGroups();
       }
@@ -218,7 +216,8 @@ async function initializeAuthentication() {
 
 if (PAGE === "picks") loadWinTotals();
 if (elements.leaderboardBody && window.location.hash !== "#groups") loadLeaderboard();
-if (["home", "picks"].includes(PAGE)) initializePredictionWindow();
+const deadlineReady = ["home", "picks"].includes(PAGE) ? initializePredictionWindow() : null;
 if (typeof renderHomeGroupInvite === "function") renderHomeGroupInvite();
-initializeAuthentication();
+const authenticationReady = initializeAuthentication();
+if (PAGE === "picks") Promise.all([deadlineReady, authenticationReady]).then(initializeEditorSession);
 if (typeof openPublicPredictionFromUrl === "function") openPublicPredictionFromUrl();

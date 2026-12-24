@@ -223,7 +223,7 @@ test("editor sharing checks eligibility before fetching and again before opening
   const sharing = sandbox.sharePrediction("JakeH", "picks", "classic", () => eligible);
   eligible = false;
   finish(); await sharing;
-  assert.equal(requests.length, 2);
+  assert.deepEqual(requests, ["/api/leaderboard/JakeH/bracket"], "picks images need no leaderboard ranks");
   assert.equal(opened.length, 0, "a draft edited during loading cannot open a stale image");
 });
 

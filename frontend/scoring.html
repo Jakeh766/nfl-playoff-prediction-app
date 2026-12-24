@@ -49,13 +49,11 @@
     <header id="site-header"></header>
     <main>
       <section class="page-intro compact-page-intro">
-        <p class="eyebrow">FOLLOW THE SEASON</p>
-        <h1>Playoff scoring rules.</h1>
-        <p>Build the right playoff field, nail the seeds, and predict which teams keep advancing.</p>
+        <h1>NFL scoring</h1>
       </section>
       <section class="scoring-section page-section" id="scoring-section">
         <div class="section-heading compact">
-          <div><h2>Choose your scoring.</h2><p>Classic scores every correct pick at face value. Upset Edge weights each pick by the team’s preseason win total.</p></div>
+          <div><p>Classic awards fixed points. Upset Edge rewards picks with lower projected wins.</p></div>
           <div class="leaderboard-view-tabs" role="tablist" aria-label="Scoring option">
             <button class="leaderboard-view-tab active" id="classic-scoring-tab" type="button" role="tab" aria-selected="true" aria-controls="classic-scoring-panel">Classic</button>
             <button class="leaderboard-view-tab" id="vegas-scoring-tab" type="button" role="tab" aria-selected="false" aria-controls="vegas-scoring-panel" tabindex="-1">Upset Edge</button>
@@ -79,7 +77,6 @@
             </table>
           </div>
           <aside class="scoring-note">
-            <p class="card-kicker">ADVANCEMENT, NOT MATCHUP</p>
             <h3>Later picks stay alive.</h3>
             <p>Round points follow the team you picked to advance. If Minnesota wins the Wild Card round against a different opponent than you predicted, your Minnesota pick still earns credit.</p>
             <p>A missed earlier matchup does not erase a correct conference or Super Bowl champion.</p>
@@ -124,7 +121,23 @@
             </aside>
           </div>
         </div>
-        <div class="scoring-cta"><div><p class="eyebrow">READY TO CALL IT?</p><h2>Make every pick count.</h2></div><a class="button button-primary button-large" href="/picks" data-clean-route="/picks">Make My Picks</a></div>
+        <details id="projections" class="scoring-projections">
+          <summary>How projections work</summary>
+          <div>
+            <h3>Points and projected points</h3>
+            <p>Points are what you’ve earned so far. Projected points estimate where you’ll finish, including the points you already have. Only earned points determine your rank.</p>
+            <p>Suppose your champion has a 25% chance of winning. That pick adds about 10 points to your Classic projection today. You’ll earn 40 points if your team wins the title or zero if it loses.</p>
+            <p>Tap your points to see the breakdown. The ceiling adds up everything your open picks could still earn on top of your current score. Some picks may rule each other out.</p>
+            <h3>Where the estimates come from</h3>
+            <p>Every six hours we simulate the rest of the season 10,000 times. Completed games and confirmed seeds stay fixed. We use game odds from ESPN when available. For other games we use preseason win totals, team records and home advantage. The NBA model also considers scoring margins, recent form and strength of schedule. We compare models by how close their projected points come to final bracket scores.</p>
+            <p id="projection-format">Each simulation determines the division winners and wild cards, gives the top seed in each conference a bye and reseeds the remaining teams after the Wild Card round.</p>
+            <p>We give more weight to some outcomes using available conference and championship odds. Your projection is the weighted average of your final scores. Upset Edge keeps its preseason multipliers even when odds change.</p>
+            <h3>Group win %</h3>
+            <p>We score every submitted bracket in your group against the same results in each simulation. Win % estimates how often you finish first. If you and the leader picked the same champion, a title win earns you both the same points and leaves the gap unchanged.</p>
+            <p>When total points tie, the higher field and seeding score wins. Players still tied for first split the win credit equally. Estimates change as games finish and odds update.</p>
+          </div>
+        </details>
+        <div class="scoring-cta"><a class="button button-primary button-large" href="/picks" data-clean-route="/picks">Make My Picks</a></div>
       </section>
     </main>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

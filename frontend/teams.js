@@ -246,7 +246,7 @@ function createEmptyDivisionWinners() {
 }
 
 function getTeamNickname(teamName) {
-  return teamName.split(" ").at(-1);
+  return teamName === "Portland Trail Blazers" ? "Trail Blazers" : teamName.split(" ").at(-1);
 }
 
 function teamLogoUrl(teamName) {

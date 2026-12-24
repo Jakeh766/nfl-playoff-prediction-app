@@ -1,11 +1,21 @@
+function groupCurrentRank(board) {
+  const member = board?.members?.find(item => item.isCurrentUser);
+  if (!member?.hasPrediction) return null;
+  return rankLeaderboardEntries(board.entries || [], board.scoringOption || "classic")
+    .find(entry => entry.leaderboardName === member.displayName)?.rank ?? null;
+}
+
 const LEADERBOARD_SORT_META = {
   rank: { label: "Rank", numeric: true },
   player: { label: "Player", numeric: false },
   field: { label: "Field and seeding", numeric: true },
   playoffs: { label: "Playoffs", numeric: true },
+  projected: { label: "Projected points", numeric: true },
+  winProbability: { label: "Group win probability", numeric: true },
   total: { label: "Total", numeric: true },
 };
 const DEFAULT_LEADERBOARD_SORT = { key: "rank", direction: "ascending" };
+const leaderboardNameOrder = new Intl.Collator(undefined, { sensitivity: "base" });
 const leaderboardSortStateByBody = new WeakMap();
 const leaderboardEntriesByBody = new WeakMap();
 const leaderboardModeByBody = new WeakMap();
@@ -43,8 +53,10 @@ function leaderboardSortValue(entry, key, mode = "classic") {
       return numericLeaderboardValue(score.regularSeason);
     case "playoffs":
       return numericLeaderboardValue(score.playoffs);
+    case "projected":
+    case "winProbability":
     case "total":
-      return numericLeaderboardValue(score.total);
+      return numericLeaderboardValue(score[key]);
     default:
       return null;
   }
@@ -59,7 +71,7 @@ function compareLeaderboardValues(first, second, numeric, direction) {
   }
   const comparison = numeric
     ? first - second
-    : String(first).localeCompare(String(second), undefined, { sensitivity: "base" });
+    : leaderboardNameOrder.compare(first, second);
   return comparison * direction;
 }
 

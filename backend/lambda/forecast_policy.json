@@ -1,0 +1,10 @@
+{
+  "nfl": {
+    "middle": "0",
+    "playoffs": "0"
+  },
+  "nba": {
+    "middle": "100",
+    "playoffs": "previous"
+  }
+}

@@ -142,3 +142,16 @@ test('identical scoring results share competition ranks in both scoring modes', 
     assert.deepEqual(Array.from(vm.runInContext(`rankLeaderboardEntries(tied, '${mode}').map(entry => entry.rank)`, context)), [1, 1, 3, null]);
   }
 });
+
+test('projected points and group win chances sort independently of official rank', () => {
+  context.forecasts = [
+    {leaderboardName: 'First', total: 30, projected: 90, winProbability: 30},
+    {leaderboardName: 'Second', total: 20, projected: 120, winProbability: 70},
+    {leaderboardName: 'Missing', total: 10},
+  ];
+  for (const key of ['projected', 'winProbability']) {
+    const ranks = vm.runInContext(`sortLeaderboardEntries(rankLeaderboardEntries(forecasts),
+      {key: '${key}', direction: 'descending'}).map(entry => entry.rank)`, context);
+    assert.deepEqual(Array.from(ranks), [2, 1, 3]);
+  }
+});

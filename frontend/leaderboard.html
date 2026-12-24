@@ -54,14 +54,9 @@
     <header id="site-header"></header>
     <main>
       <section class="page-intro compact-page-intro">
-        <p class="eyebrow">THE STANDINGS</p>
         <h1>NFL Leaderboard</h1>
-        <p>Compare public predictions. Account details stay private.</p>
       </section>
       <section class="leaderboard-section page-section" id="leaderboard-section">
-        <div class="section-heading compact leaderboard-heading">
-          <div><h2>Season standings.</h2></div>
-        </div>
           <div class="leaderboard-score-toolbar">
             <div class="leaderboard-scoring-toggle" role="group" aria-label="Public leaderboard scoring">
               <button class="leaderboard-scoring-option active" id="classic-leaderboard-mode" type="button" aria-pressed="true">Classic</button>
@@ -71,19 +66,23 @@
           </div>
           <p class="leaderboard-status" id="leaderboard-status" role="status">Loading leaderboard…</p>
           <div class="leaderboard-table-shell hidden" id="leaderboard-table-shell" role="region" aria-label="Public leaderboard table" tabindex="0">
-            <table class="leaderboard-table">
+            <table class="leaderboard-table forecast-table">
               <thead><tr>
-                <th scope="col" data-sort-key="rank" aria-sort="ascending"><button class="leaderboard-sort-button" type="button" data-sort-key="rank" data-sort-label="Rank" aria-label="Sort by rank, descending"><span>Rank</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
+                <th scope="col" data-sort-key="rank" aria-sort="ascending"><button class="leaderboard-sort-button" type="button" data-sort-key="rank" data-sort-label="Rank"><span class="forecast-full">Rank</span><span class="forecast-short">#</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
                 <th scope="col" class="leaderboard-player-heading">Player</th>
-                <th scope="col" class="leaderboard-champion-heading" aria-label="Super Bowl pick"></th>
-                <th scope="col" data-sort-key="field" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="field" data-sort-label="Field and seeding" aria-label="Sort by field and seeding, descending"><span>Field + seeding</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
-                <th scope="col" data-sort-key="playoffs" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="playoffs" data-sort-label="Playoffs" aria-label="Sort by playoffs, descending"><span>Playoffs</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
-                <th scope="col" data-sort-key="total" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="total" data-sort-label="Classic total" aria-label="Sort by Classic total, descending"><span data-score-label>Classic total</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
+                <th scope="col" class="leaderboard-champion-heading">Champion</th>
+                <th scope="col" data-sort-key="total" aria-sort="none"><button class="leaderboard-sort-button" type="button" data-sort-key="total" data-sort-label="Points"><span>Points</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button></th>
+                <th scope="col" data-sort-key="projected" aria-sort="none">
+                  <div class="forecast-heading">
+                    <button class="leaderboard-sort-button" type="button" data-sort-key="projected" data-sort-label="Projected"><span class="forecast-full">Projected</span><span class="forecast-short">Proj.</span><span class="leaderboard-sort-indicator" aria-hidden="true"></span></button>
+                    <button class="forecast-info-button" type="button" aria-label="About projected points" popovertarget="projected-help"><span aria-hidden="true">i</span></button>
+                  </div>
+                </th>
               </tr></thead>
               <tbody id="leaderboard-body"></tbody>
             </table>
           </div>
-          <p class="empty-leaderboard hidden" id="empty-leaderboard">No scored predictions yet. The first saved prediction will take the top spot.</p>
+          <p class="empty-leaderboard hidden" id="empty-leaderboard">No predictions yet.</p>
       </section>
     </main>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

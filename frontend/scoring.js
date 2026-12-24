@@ -1,6 +1,8 @@
 const scoringTabs = Array.from(document.querySelectorAll('[role="tablist"][aria-label="Scoring option"] [role="tab"]'));
 
 if (IS_NBA) {
+  document.getElementById("projection-format").textContent =
+    "Each simulation plays out the Play-In, sets the eight seeds in each conference and follows the fixed bracket. Every playoff series is best of seven, including games already won.";
   const classic = document.querySelector('#classic-scoring-panel tbody');
   classic.innerHTML = `
     <tr><td>Correct playoff team</td><td>5</td><td>80</td></tr>
@@ -31,6 +33,17 @@ if (IS_NBA) {
     <p>For example, a hypothetical 31-win team earns 1.20× its Classic points. Each award is rounded to hundredths before adding. Incorrect picks earn zero.</p>
     <p>Values use our frozen 2026–27 <a href="${NBA_SEASON.sourceUrl}">BetMGM snapshot</a>, captured September 22, 2026. Live projections never change scoring values.</p>`;
 }
+
+function openProjectionGuide() {
+  if (window.location.hash !== "#projections") return;
+  const guide = document.getElementById("projections");
+  guide.open = true;
+  guide.querySelector("summary").focus({ preventScroll: true });
+  guide.scrollIntoView({ block: "start", behavior: "instant" });
+}
+
+openProjectionGuide();
+window.addEventListener("hashchange", openProjectionGuide);
 
 function selectScoringTab(selectedTab) {
   scoringTabs.forEach((tab) => {

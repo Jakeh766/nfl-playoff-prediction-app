@@ -27,6 +27,7 @@ function boot(environment, hostname, locked = false, sport = "nfl") {
     elements: { randomizeBracket: { classList: { add: name => classes.add(name) } } },
     state,
     IS_NBA: sport === "nba",
+    rememberEditor() {},
     // Stop at the first attempted edit; guarded calls must never reach it.
     createEmptyDivisionWinners() { edits++; throw new Error("randomize attempted"); },
   });

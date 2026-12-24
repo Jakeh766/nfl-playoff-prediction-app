@@ -54,16 +54,30 @@ export function shareConnectorPoints(source, target, side) {
   return [[fromX, fromY], [middle, fromY], [middle, toY], [toX, toY]];
 }
 
-export async function renderShareCard(model, { logoUrl } = {}) {
-  const logoPromise = loadShareLogos(model, logoUrl);
+export async function loadShareAssets(model, logoUrl) {
+  const banners = model.conferences.map(({ name }) => {
+    const logo = new Image();
+    logo.crossOrigin = "anonymous";
+    logo.referrerPolicy = "no-referrer";
+    logo.src = model.sport === "NBA"
+      ? `/assets/nba-${name === "West" ? "western" : "eastern"}-conference.png`
+      : `https://a.espncdn.com/i/teamlogos/nfl/500/${name === "AFC" ? "afc" : "nfc"}.png`;
+    return logo;
+  });
   const mark = new Image();
   mark.src = "/assets/predict-playoffs-mark.svg";
   const [logos] = await Promise.all([
-    logoPromise,
+    loadShareLogos(model, logoUrl),
+    ...banners.map(logo => waitForShareAsset(logo.decode?.())),
     waitForShareAsset(document.fonts?.load('500 60px "Oswald"')),
     waitForShareAsset(document.fonts?.load('700 32px "DM Sans"')),
     waitForShareAsset(mark.decode?.()),
   ]);
+  return { logos, mark, banners };
+}
+
+export async function renderShareCard(model, { logoUrl, assets, theme = "light" } = {}) {
+  const { logos, mark, banners } = await (assets || loadShareAssets(model, logoUrl));
   const canvas = document.createElement("canvas");
   // Keep the established 1200 × 630 layout, with sharper text/logos in apps
   // that resize or compress attachments. This is independent of device DPR.
@@ -73,11 +87,13 @@ export async function renderShareCard(model, { logoUrl } = {}) {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Your browser could not generate an image. Please try again.");
   ctx.scale(exportScale, exportScale);
-  const ink = "#10223a", muted = "#566479", accent = "#e33b3f", line = "#dcd9d1";
-  ctx.fillStyle = "#f5f3ee";
+  const dark = theme === "dark";
+  const ink = dark ? "#fffefa" : "#10223a";
+  const muted = dark ? "#c0cee0" : "#566479";
+  const line = dark ? "#59728e" : "#c4d1df";
+  const gold = dark ? "#ffbf42" : "#945700";
+  ctx.fillStyle = dark ? "#0f1b29" : "#f4f7fb";
   ctx.fillRect(0, 0, 1200, 630);
-  ctx.fillStyle = accent;
-  ctx.fillRect(0, 0, 1200, 8);
   function text(value, x, y, size, color = ink, maxWidth = 1136, display = false) {
     ctx.fillStyle = color;
     let fitted = size;
@@ -88,17 +104,6 @@ export async function renderShareCard(model, { logoUrl } = {}) {
     } while (true);
     ctx.fillText(value, x, y, maxWidth);
   }
-  function wrapped(value, x, y, width, size = 14, color = ink, display = false, align = "left") {
-    ctx.font = display ? `500 ${size}px "Oswald", sans-serif` : `700 ${size}px "DM Sans", sans-serif`;
-    const words = value.split(" ");
-    let first = words.shift() || "";
-    while (words.length && ctx.measureText(`${first} ${words[0]}`).width <= width) first += ` ${words.shift()}`;
-    const second = words.join(" ");
-    ctx.textAlign = align;
-    text(first, x, second ? y - 7 : y, size, color, width, display);
-    if (second) text(second, x, y + 10, size, color, width, display);
-    ctx.textAlign = "left";
-  }
   function box(x, y, width, height, fill = "#fffefa") {
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(x, y, width, height, 6);
@@ -106,20 +111,17 @@ export async function renderShareCard(model, { logoUrl } = {}) {
     ctx.fillStyle = fill;
     ctx.fill();
   }
-  text(model.player, 32, 49, 27, ink, 600);
+  text(model.player, 24, 40, 27, ink, 560, true);
+  text("My playoff bracket", 24, 66, 16, muted, 560);
   ctx.textAlign = "right";
-  text(`${model.sport} · ${model.season}`, 1168, 52, 25, ink, 400);
-  ctx.textAlign = "left";
-  text("My playoff bracket", 32, 91, 33, ink, 400, true);
+  text(`${model.sport} · ${model.season}`, 1176, 41, 22, ink, 400);
   if (model.kind === "results") {
-    ctx.textAlign = "right";
     const total = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(model.total);
-    text(`${model.rank ? `#${model.rank} overall · ` : ""}${total} points · ${model.mode}`, 1168, 87, 22, ink, 720);
-    ctx.textAlign = "left";
+    text(`${model.rank ? `#${model.rank} overall · ` : ""}${total} points · ${model.mode}`, 1176, 66, 17, muted, 570);
   }
-  ctx.fillStyle = line;
-  ctx.fillRect(32, 108, 1136, 1);
-
+  ctx.textAlign = "left";
+  for (const x of [18, 682]) box(x, 88, 500, 456, dark ? "#19293b" : "#e6eef7");
+  box(520, 88, 160, 456, dark ? "#10223a" : "#fffefa");
   const width = 144, height = 72;
   const columns = [[32, 196, 360], [1024, 860, 696]];
   const roundCenters = [[224, 312, 400, 488], [268, 444], [356]];
@@ -156,37 +158,46 @@ export async function renderShareCard(model, { logoUrl } = {}) {
   function drawLogo(name, x, y, size) {
     const logo = logos.get(name);
     if (!logo) return false;
-    // A pale plate keeps every team's logo visible on selected navy rows.
-    box(x, y, size, size, "#fffefa");
-    const inset = 2;
+    // A light halo keeps dark marks legible without a white tile.
+    ctx.save();
+    ctx.shadowColor = "rgba(255,255,255,.85)";
+    ctx.shadowBlur = 4;
+    const inset = 1;
     const scale = Math.min((size - inset * 2) / logo.naturalWidth, (size - inset * 2) / logo.naturalHeight);
     const w = logo.naturalWidth * scale, h = logo.naturalHeight * scale;
     ctx.drawImage(logo, x + (size - w) / 2, y + (size - h) / 2, w, h);
+    ctx.restore();
     return true;
   }
 
-  function drawGame(game) {
-    box(game.x, game.y, game.width, height);
+  function drawGame(game, title = false) {
+    box(game.x, game.y, game.width, height, dark ? "#21344a" : "#ffffff");
     ctx.save();
     ctx.clip();
     game.teams.forEach((team, row) => {
       const top = game.y + row * 36;
       const selected = Boolean(team && team.name === game.selected);
       if (selected) {
-        ctx.fillStyle = ink;
+        ctx.fillStyle = dark ? "#0b1d34" : "#143558";
         ctx.fillRect(game.x, top, game.width, 36);
       }
       if (game.bye && row === 0) {
         text("First-round bye", game.x + 10, top + 23, 13, muted, game.width - 20);
         return;
       }
-      text(String(team?.seed || "—"), game.x + 7, top + 24, 14, selected ? "#dbe7f6" : muted, 14);
-      const hasLogo = drawLogo(team?.name, game.x + 23, top + 5, 26);
-      const nameX = game.x + (hasLogo ? 55 : 25);
-      text(shareTeamName(team?.name), nameX, top + 24, 16,
-        selected ? "#fffefa" : muted, game.x + game.width - nameX - 7);
+      const color = selected ? "#fffefa" : muted;
+      box(game.x + 5, top + 6, 18, 24, selected ? "#fffefa" : dark ? "#364c65" : "#e7eef5");
+      ctx.textAlign = "center";
+      text(String(team?.seed || "–"), game.x + 14, top + 23, 13, selected ? "#10223a" : muted, 14);
+      ctx.textAlign = "left";
+      const hasLogo = drawLogo(team?.name, game.x + 25, top + 6, 24);
+      const nameX = game.x + (hasLogo ? 51 : 27);
+      text(shareTeamName(team?.name), nameX, top + 23, 15,
+        color, game.x + game.width - nameX - (selected ? 20 : 6), true);
+      if (selected) text("✓", game.x + game.width - 17, top + 24, 15, color, 14);
     });
     ctx.restore();
+    boxOutline(game, title);
     ctx.beginPath();
     ctx.moveTo(game.x, game.y + 36);
     ctx.lineTo(game.x + game.width, game.y + 36);
@@ -194,33 +205,64 @@ export async function renderShareCard(model, { logoUrl } = {}) {
     ctx.lineWidth = 1;
     ctx.stroke();
   }
+  function boxOutline(game, title) {
+    ctx.beginPath();
+    ctx.roundRect(game.x, game.y, game.width, height, 6);
+    ctx.strokeStyle = title ? "#e6a021" : line;
+    ctx.lineWidth = title ? 2 : 1;
+    ctx.stroke();
+  }
   model.conferences.forEach((conference, side) => {
-    const color = side === 0 ? "#e33b3f" : "#1859a9";
-    text(conference.name, side === 0 ? 32 : 1024, 143, 27, color, width, true);
+    const x = side ? 682 : 18;
+    const logo = banners[side];
+    box(x, 88, 500, 50, side ? "#1859a9" : "#d93440");
+    ctx.textAlign = "center";
+    if (logo.naturalWidth) {
+      ctx.fillStyle = "#19293b";
+      ctx.beginPath();
+      ctx.arc(x + 221, 113, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(logo, x + 208, 100, 26, 26);
+    }
+    text(conference.name.toUpperCase(), x + (logo.naturalWidth ? 266 : 250), 121, 21, "#fffefa", width, true);
     const labels = model.sport === "NBA" ? ["First Round", "Semifinals", `${conference.name} Finals`]
-      : ["Wild Card", "Divisional", `${conference.name} Championship`];
-    labels.forEach((label, round) => text(label, columns[side][round], 171, 14, muted, width));
-    positioned[side].flat().forEach(drawGame);
+      : ["Wild Card", "Divisional", `${conference.name} Champion`];
+    labels.forEach((label, round) => text(label.toUpperCase(), columns[side][round] + width / 2,
+      168, 14, round === 2 ? gold : muted, width, true));
+    ctx.textAlign = "left";
+    positioned[side].forEach((games, round) => games.forEach(game => drawGame(game, round === 2)));
   });
-  if (mark.naturalWidth) ctx.drawImage(mark, 580, 218, 40, 40);
+  if (mark.naturalWidth) {
+    const trophy = document.createElement("canvas");
+    trophy.width = trophy.height = 132;
+    const icon = trophy.getContext("2d");
+    icon.drawImage(mark, 0, 0, 132, 132);
+    icon.globalCompositeOperation = "source-in";
+    icon.fillStyle = "#f4ab21";
+    icon.fillRect(0, 0, 132, 132);
+    ctx.drawImage(trophy, 567, 168, 66, 66);
+  }
   ctx.textAlign = "center";
-  text(model.final, 600, 294, 29, ink, 156, true);
+  text(model.final.toUpperCase(), 600, 278, 24, ink, 144, true);
   ctx.textAlign = "left";
-  drawGame(final);
+  drawGame(final, true);
   ctx.textAlign = "center";
-  text("Champion pick", 600, 421, 16, ink, 156, true);
+  text("CHAMPION PICK", 600, 422, 12, muted, 148);
   const championLogo = drawLogo(model.champion, 576, 433, 48);
-  wrapped(shareTeamName(model.champion), 600, championLogo ? 510 : 466, 156, 29, ink, true, "center");
+  text(shareTeamName(model.champion).toUpperCase(), 600, championLogo ? 509 : 470, 25, gold, 144, true);
   const statuses = { alive: "Still in contention", eliminated: "Eliminated", won: "Champion confirmed" };
   if (model.kind === "results" && model.championStatus) {
     ctx.textAlign = "center";
     text(statuses[model.championStatus], 600, championLogo ? 536 : 500, 13,
-      model.championStatus === "eliminated" ? "#b7202d" : "#0d3972", 156);
+      model.championStatus === "eliminated" ? (dark ? "#ff9999" : "#b7202d") : ink, 156);
   }
   ctx.textAlign = "left";
   ctx.fillStyle = line;
   ctx.fillRect(32, 556, 1136, 1);
-  if (mark.naturalWidth) ctx.drawImage(mark, 32, 575, 32, 32);
+  if (mark.naturalWidth) {
+    if (dark) box(30, 573, 36, 36);
+    ctx.drawImage(mark, 32, 575, 32, 32);
+  }
   text("PREDICT PLAYOFFS", mark.naturalWidth ? 76 : 32, 602, 25, ink, 350, true);
   ctx.textAlign = "right";
   text("predictplayoffs.com", 1168, 601, 20, ink, 245);

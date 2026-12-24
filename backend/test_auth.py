@@ -1420,6 +1420,26 @@ class PrivateGroupTests(unittest.TestCase):
         self.assertNotIn("passwordHash", payload)
 
 
+class FakeStandingsCache:
+    def __init__(self):
+        self.rows = {}
+
+    def get_item(self, *, Key, ConsistentRead):
+        assert ConsistentRead
+        return {"Item": self.rows.get(Key["cacheKey"], {})}
+
+    def put_item(self, *, Item, ConditionExpression=None, ExpressionAttributeValues=None,
+                 ExpressionAttributeNames=None):
+        key = Item["cacheKey"]
+        if ConditionExpression == "attribute_not_exists(cacheKey)" and key in self.rows:
+            raise ConditionalCheckFailed()
+        if ConditionExpression == "#rev = :previous":
+            assert ExpressionAttributeNames["#rev"] == "revision"
+            if self.rows[key]["revision"] != ExpressionAttributeValues[":previous"]:
+                raise ConditionalCheckFailed()
+        self.rows[key] = Item
+
+
 class PublicLeaderboardTests(unittest.TestCase):
     def setUp(self):
         self.predictions = FakeTable(
@@ -1476,6 +1496,58 @@ class PublicLeaderboardTests(unittest.TestCase):
     def tearDown(self):
         lambda_app.load_season_results = self.original_results_loader
         lambda_app.score_prediction = self.original_scorer
+
+    def standings_cache(self):
+        cache = FakeStandingsCache()
+        self.enterContext(patch.dict(lambda_app.os.environ, CACHE_TABLE="test-cache"))
+        self.enterContext(patch.object(lambda_app, "cache_table", return_value=cache))
+        return cache
+
+    def test_cache_reuses_only_the_public_board_until_expiry(self):
+        cache = self.standings_cache()
+        with patch.object(lambda_app, "scan_all", wraps=lambda_app.scan_all) as scan:
+            board = lambda_app.get_leaderboard()
+            self.assertEqual(lambda_app.get_leaderboard(), board)
+            self.assertEqual(scan.call_count, 2)
+            self.assertNotIn("user-123", json.dumps(board))
+            group = lambda_app.build_leaderboard({"user-123"})
+            self.assertEqual(len(group["entries"]), 1)
+            self.assertEqual(lambda_app.get_leaderboard(), board)
+            nba = lambda_app.handler(event("GET", None, path="/api/leaderboard", sport="nba"), None)
+            self.assertEqual(json.loads(nba["body"])["entries"], [])
+            self.assertEqual(len(cache.rows), 2)
+            cache.rows[lambda_app.leaderboard_cache_key("nfl")]["expiresAt"] = 0
+            self.assertEqual(lambda_app.get_leaderboard(), board)
+            self.assertEqual(scan.call_count, 6)
+
+    def test_writes_invalidate_standings_and_a_slow_build_cannot_restore_deleted_entries(self):
+        cache = self.standings_cache()
+        key = lambda_app.leaderboard_cache_key("nfl")
+        lambda_app.get_leaderboard()
+        lambda_app.put_profile("user-123", event("PUT", body={"leaderboardName": "New Name"}))
+        self.assertEqual(lambda_app.get_leaderboard()["entries"][0]["leaderboardName"], "New Name")
+        self.assertIn(lambda_app.leaderboard_cache_key("nba"), cache.rows)
+        cache.rows[key]["expiresAt"] = 0
+        build = lambda_app.build_leaderboard
+        def slow_build():
+            stale = build()
+            lambda_app.delete_prediction("user-123")
+            return stale
+        with patch.object(lambda_app, "build_leaderboard", side_effect=slow_build):
+            lambda_app.get_leaderboard()
+        self.assertNotIn("board", cache.rows[key])
+        self.assertEqual(len(lambda_app.get_leaderboard()["entries"]), 1)
+        lambda_app.put_prediction("user-123", event("PUT", body=valid_prediction()))
+        self.assertNotIn("board", cache.rows[key])
+        lambda_app.delete_profile("user-123")
+        self.assertNotIn("board", cache.rows[key])
+
+    def test_cache_outage_does_not_block_public_reads_or_deletion(self):
+        self.standings_cache()
+        with patch.object(lambda_app, "cache_table", side_effect=RuntimeError("offline")):
+            self.assertEqual(len(lambda_app.get_leaderboard()["entries"]), 2)
+            lambda_app.delete_prediction("user-123")
+            self.assertEqual(len(lambda_app.get_leaderboard()["entries"]), 1)
 
     def test_leaderboard_is_public_ranked_and_sanitized(self):
         result = lambda_app.handler(

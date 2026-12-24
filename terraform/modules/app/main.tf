@@ -146,6 +146,10 @@ locals {
       source       = "${var.frontend_dir}/picks.js"
       content_type = "application/javascript; charset=utf-8"
     }
+    "editor-history.js" = {
+      source       = "${var.frontend_dir}/editor-history.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
     "bootstrap.js" = {
       source       = "${var.frontend_dir}/bootstrap.js"
       content_type = "application/javascript; charset=utf-8"
@@ -1208,7 +1212,7 @@ resource "aws_lambda_function" "results_updater" {
 
 resource "aws_cloudwatch_event_rule" "results_update" {
   name                = "${local.resource_prefix}-results-update"
-  description         = "Refresh finalized NFL results for leaderboard scoring"
+  description         = "Refresh NFL and NBA results and forecasts"
   schedule_expression = var.results_update_schedule
 }
 

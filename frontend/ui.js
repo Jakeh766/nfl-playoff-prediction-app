@@ -112,7 +112,8 @@ function explainNameValidation(input, maximumLength) {
 
 function openPrediction(scrollToPredictor = true) {
   if (PAGE === "picks") {
-    loadPredictionIntoEditor(scrollToPredictor);
+    closeAccountModal();
+    if (scrollToPredictor) elements.predictor.scrollIntoView({ behavior: "smooth", block: "start" });
   } else {
     window.location.assign(sportUrl(LOCAL_PREVIEW ? "/picks.html" : "/picks"));
   }
