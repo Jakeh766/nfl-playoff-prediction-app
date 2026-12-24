@@ -2849,7 +2849,7 @@ body .champion-display strong {
 .group-detail #group-leaderboard-table-shell .leaderboard-table { min-width: 650px; }
 .group-detail #group-leaderboard-table-shell thead th { padding-block: 0; background: var(--card); }
 .group-detail #group-leaderboard-table-shell tbody th { width: 1%; white-space: nowrap; }
-.group-detail #group-leaderboard-table-shell .leaderboard-rank { width: 60px; color: var(--link); font-family: var(--display); font-size: 1.4rem; }
+.group-detail #group-leaderboard-table-shell .leaderboard-rank { width: 60px; }
 .group-detail #group-leaderboard-table-shell .leaderboard-total { font-family: var(--display); font-size: 1.4rem; }
 .group-detail #group-leaderboard-table-shell .leaderboard-player-button span { text-transform: none; letter-spacing: 0; font-size: 0.75rem; }
 .group-detail [role="tabpanel"]:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 6px; }
@@ -3266,9 +3266,18 @@ body .champion-display strong {
 
 .leaderboard-rank {
   width: 78px;
-  font-size: 18px;
-  font-weight: 700;
+  color: var(--text);
+  font: 600 18px/1.2 var(--display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   text-align: center !important;
+}
+
+.leaderboard-tie {
+  margin-right: 2px;
+  color: var(--muted);
+  font: 700 0.65em/1 var(--body);
+  vertical-align: 0.15em;
 }
 
 .leaderboard-total {
@@ -4480,7 +4489,7 @@ body .super-bowl-card { box-shadow: none; }
   .forecast-table thead th { font-size: 10px; letter-spacing: 0; }
   .forecast-table tbody :is(td,th) { padding-inline: 3px; font-size: 13px; }
   .forecast-table .leaderboard-player-button strong { font-size: 13px; }
-  .forecast-table .leaderboard-rank { width: 32px; }
+  .forecast-table tbody .leaderboard-rank { width: 32px; font-size: 16px; }
   .group-detail #group-leaderboard-table-shell .leaderboard-rank { width: 30px; font-size: 16px; }
   .group-detail #group-leaderboard-table-shell .leaderboard-total, .forecast-table .leaderboard-total { font-size: 16px; }
   .forecast-table th[data-sort-key=total] { padding-right: 8px; }

@@ -150,10 +150,14 @@ function renderLeaderboardRows(body, entries, mode = "classic") {
     const rank = document.createElement("td");
     rank.className = "leaderboard-rank";
     rank.textContent = formatLeaderboardRank(entry.rank);
-    rank.setAttribute(
-      "aria-label",
-      entry.rank == null ? "Not yet ranked" : `Rank ${entry.rank}`,
-    );
+    if (entry.tied) {
+      const marker = document.createElement("span");
+      marker.className = "leaderboard-tie";
+      marker.textContent = "T";
+      rank.prepend(marker);
+      rank.title = `Tied for rank ${entry.rank}`;
+    }
+    rank.setAttribute("aria-label", rank.title || (entry.rank == null ? "Not yet ranked" : `Rank ${entry.rank}`));
 
     const player = document.createElement("th");
     player.scope = "row";
