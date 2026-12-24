@@ -238,7 +238,12 @@ class SessionTests(unittest.TestCase):
         self.cache.item.clear()
         failed = Mock(side_effect=TimeoutError("PRIVATE-TOKEN"))
         result, _ = sessions.report(SETTINGS, START, END, failed)
-        sessions.report(SETTINGS, END, END, failed)
+        with patch.object(sessions.time, "time", return_value=NOW + 60), patch.object(sessions.time, "sleep") as sleep:
+            retry, ttl = sessions.report(SETTINGS, END, END, failed)
+        sleep.assert_not_called()
+        self.assertEqual(ttl, 60)
+        self.assertIn("No export ID", retry["note"])
+        self.assertNotIn("preparing", retry)
         self.assertIsNone(result["value"])
         self.assertNotIn("PRIVATE-TOKEN", json.dumps(result))
         failed.assert_called_once()
@@ -250,14 +255,81 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[0] == "export" for call in request.call_args_list), 1)
         self.assertTrue(all(result["value"] in {None, 0, 2} for result, _ in reports))
 
-    def test_pending_export_short_retry_then_finished_export_is_read(self):
+    def test_concurrent_request_picks_up_id_after_reservation_without_another_post(self):
+        self.cache.item = {"nextExportAt": NOW + sessions.EXPORT_INTERVAL}
+        def publish_id(_delay):
+            self.cache.item.update(exportId=123, snapshotAt="2026-10-06T12:00:00Z")
+        request = Mock(side_effect=self.request)
+        with patch.object(sessions.time, "sleep", side_effect=publish_id):
+            result, ttl = sessions.report(SETTINGS, START, END, request)
+        self.assertEqual((result["value"], ttl), (2, 900))
+        self.assertEqual([call.args[0] for call in request.call_args_list], ["export/123", "export/123/download"])
+
+    @patch.object(sessions.time, "sleep")
+    def test_first_load_waits_for_background_export_without_falling_back_to_stats(self, sleep):
+        metadata = iter([{"finished_at": None}, {"finished_at": None}, self.request("export/123")])
+        def api(url, token, body=None):
+            if url.endswith("/export/123"):
+                return next(metadata)
+            if "/stats/" in url:
+                return {"total": 32, "hits": []}
+            return self.request(url.split("/api/v0/")[1], body=body)
+
+        with patch.object(providers, "http_json", side_effect=api) as reads, \
+                patch.object(providers, "http_export", return_value=self.request("export/123/download", binary=True)):
+            report = providers.goatcounter({"goatcounter": {**SETTINGS, "token": "test"}}, START, END)
+        self.assertEqual([m["value"] for m in report["metrics"]], [2, 2, 0])
+        self.assertEqual([call.args[0].split("/api/v0/")[1] for call in reads.call_args_list],
+                         ["export", "export/123", "export/123", "export/123"])
+        self.assertEqual(report["_cache_seconds"], 900)
+        self.assertTrue(sleep.called)
+
+    @patch.object(sessions.time, "sleep")
+    def test_pending_export_short_retry_then_finished_export_is_read(self, sleep):
         request = Mock(side_effect=lambda suffix, **kw: {"finished_at": None} if suffix == "export/123" else self.request(suffix, **kw))
         result, ttl = sessions.report(SETTINGS, START, END, request)
         self.assertIsNone(result["value"])
         self.assertEqual(ttl, 30)
+        self.assertTrue(result["preparing"])
+        self.assertEqual(sleep.call_count, 3)
+        self.assertLessEqual(sum(call.args[0] for call in sleep.call_args_list), 3)
+        self.assertEqual([call.args[0] for call in request.call_args_list], ["export"] + ["export/123"] * 4)
         self.assertFalse(any(call.kwargs.get("binary") for call in request.call_args_list))
         ready, _ = sessions.report(SETTINGS, START, END, self.request)
         self.assertEqual(ready["value"], 2)
+
+    def test_slow_initial_request_skips_extra_polls_and_keeps_per_page_counts(self):
+        def api(url, token, body=None):
+            if url.endswith("/export"):
+                clock.return_value = 4
+                return {"id": 123}
+            if url.endswith("/export/123"):
+                return {"finished_at": None}
+            return {"total": 32, "hits": []}
+        with patch.object(providers, "http_json", side_effect=api) as reads, \
+                patch.object(sessions.time, "monotonic", return_value=0) as clock, \
+                patch.object(sessions.time, "sleep") as sleep:
+            report = providers.goatcounter({"goatcounter": {**SETTINGS, "token": "test"}}, START, END)
+        self.assertEqual(reads.call_count, 4)
+        sleep.assert_not_called()
+        self.assertTrue(report["exportPreparing"])
+        self.assertTrue(report["exportPending"])
+        self.assertEqual(report["_cache_seconds"], 30)
+        self.assertEqual([metric["value"] for metric in report["metrics"]], [None, None, None, 32])
+
+    @patch.object(sessions.time, "sleep")
+    def test_download_202_waits_for_completed_csv(self, sleep):
+        with patch.object(providers, "build_opener") as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.status = 202
+            pending = providers.http_export("https://example.com/export/123/download", "test")
+            response.read.assert_not_called()
+        downloads = iter([pending, self.request("export/123/download", binary=True)])
+        def api(suffix, **kwargs):
+            return next(downloads) if kwargs.get("binary") else self.request(suffix, **kwargs)
+        result, ttl = sessions.report(SETTINGS, START, END, api)
+        self.assertEqual((result["value"], ttl), (2, 900))
+        sleep.assert_called_once()
 
     def test_export_403_or_error_body_never_exposes_private_details(self):
         result, _ = sessions.report(SETTINGS, START, END,
@@ -278,6 +350,7 @@ class SessionTests(unittest.TestCase):
             report = providers.goatcounter({"goatcounter": {**SETTINGS, "token": "PRIVATE-TOKEN"}}, START, END)
         self.assertEqual(report["metrics"][-1]["value"], 3)
         self.assertIsNone(report["metrics"][0]["value"])
+        self.assertFalse(report["exportPreparing"])
         self.assertNotIn("PRIVATE-TOKEN", json.dumps(report))
 
     def test_shared_export_is_reused_between_environments_without_mixed_counts(self):

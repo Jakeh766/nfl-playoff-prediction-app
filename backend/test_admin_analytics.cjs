@@ -303,6 +303,40 @@ test("background retries update only the failed report and stop after recovery",
   assert.match(app.elements.get("analytics-status").textContent, /4 of 4/);
 });
 
+test("preparing traffic keeps per-page visits visible and retries only traffic after the short cache", async () => {
+  const options = { reports: { goatcounter: { exportPending: true, exportPreparing: true, retryAfter: 30,
+    metrics: [{ label: "Distinct visitors / sessions", value: null }, { label: "Pageviews", value: null },
+      { label: "Average session duration", value: null }, { label: "Unique visits per page", value: 32 }] } } };
+  const app = await boot(options);
+  const traffic = app.elements.get("analytics-reports").children[0];
+  const status = app.elements.get("analytics-status");
+  assert.equal(traffic.text.match(/Preparing…/g).length, 3);
+  assert.doesNotMatch(traffic.text, /Unavailable/);
+  assert.match(traffic.text, /Unique visits per page\s+32/);
+  assert.match(status.textContent, /Retrying in 30 seconds/);
+  assert.equal(options.retry.delay, 32000);
+  options.reports.goatcounter = { metrics: [{ label: "Pageviews", value: 51 }] };
+  await options.retry.callback();
+  assert.equal(app.requests.length, 6);
+  assert.match(app.requests[5].url, /goatcounter/);
+  assert.match(traffic.text, /Pageviews\s+51/);
+  assert.doesNotMatch(traffic.text, /Preparing/);
+  assert.doesNotMatch(status.textContent, /Retrying/);
+});
+
+test("export errors show unavailable and stop promising retries after two attempts", async () => {
+  const options = { reports: { goatcounter: { exportPending: true, exportPreparing: false, retryAfter: 60,
+    metrics: [{ label: "Pageviews", value: null }] } } };
+  const app = await boot(options);
+  const traffic = app.elements.get("analytics-reports").children[0];
+  assert.match(traffic.text, /Pageviews\s+Unavailable/);
+  assert.doesNotMatch(traffic.text, /Preparing/);
+  assert.equal(options.retry.delay, 62000);
+  await options.retry.callback();
+  await options.retry.callback();
+  assert.match(app.elements.get("analytics-status").textContent, /Select Update reports to retry/);
+});
+
 test("one failing provider leaves other reports readable and setup states visible", async () => {
   const app = await boot({ failedProvider: "goatcounter", notConfigured: "search-console" });
   assert.equal(app.redirects.length, 0);
