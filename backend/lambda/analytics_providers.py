@@ -46,6 +46,8 @@ def http_json(url, token, body=None):
 def http_export(url, token):
     request = Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/gzip"})
     with build_opener(NoRedirect).open(request, timeout=4) as result:
+        if result.status == 202:
+            return None
         if result.status != 200:
             raise ValueError("Export is not ready")
         data = result.read(goatcounter_sessions.MAX_COMPRESSED + 1)
@@ -246,6 +248,7 @@ def goatcounter(config, start, end, *, preview_prefix=None):
     elif settings.get("sessions_started_at"):
         coverage["trackingStart"] = goatcounter_sessions.timestamp(settings["sessions_started_at"]).date().isoformat()
         coverage["exportPending"] = cache_seconds < 900
+        coverage["exportPreparing"] = sessions.pop("preparing", False)
     coverage_note = sessions["note"]
     sessions["note"] = "Cookieless short-lived estimate, not permanent people." if sessions["value"] is not None else "Individual pageviews coverage required; see definitions and coverage."
     metrics = [sessions,

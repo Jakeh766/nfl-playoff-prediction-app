@@ -120,6 +120,7 @@ def distinct_count(compressed, start, end, collected_from, expected_rows):
 
 def export_snapshot(site, request):
     """Share only an export ID/time/reservation across environments, never reports."""
+    poll_deadline = time.monotonic() + 4
     table = boto3.resource("dynamodb").Table(os.environ.get("GOATCOUNTER_EXPORT_CACHE_TABLE") or os.environ["ADMIN_ANALYTICS_CACHE_TABLE"])
     key = {"cacheKey": f"goatcounter-export:v1:{site}"}
     now = int(time.time())
@@ -147,9 +148,34 @@ def export_snapshot(site, request):
                 ConditionExpression="nextExportAt = :next",
                 ExpressionAttributeValues={":id": export_id, ":snapshot": snapshot, ":next": now + EXPORT_INTERVAL})
             item = {"exportId": export_id, "snapshotAt": snapshot}
-    export_id = int(item.get("exportId", 0))
+    # A concurrent request can reserve quota before saving its ID. Don't
+    # keep polling an old reservation after a lost POST response.
+    reserved_at = int(item.get("nextExportAt", 0)) - EXPORT_INTERVAL
+    # Creation is asynchronous. Give a new export a few seconds to finish
+    # before caching a partial report. Only repeat reads, never the POST.
+    for delay in (0, 0.4, 0.8, 1.6):
+        if delay:
+            if time.monotonic() + delay > poll_deadline:
+                break
+            time.sleep(delay)
+            if not item.get("exportId"):
+                item = table.get_item(Key=key, ConsistentRead=True).get("Item", {})
+        if not item.get("exportId"):
+            if now - reserved_at > 10:
+                break
+            continue
+        snapshot = read_export(item, request)
+        if snapshot is not None:
+            return snapshot
+    if not item.get("exportId"):
+        raise ExportUnavailable("No export ID was received for this hour.")
+    return None
+
+
+def read_export(item, request):
+    export_id = int(item["exportId"])
     if not 0 < export_id <= 2_147_483_647:
-        return None
+        raise ExportUnavailable("GoatCounter returned an invalid export ID.")
     metadata = request(f"export/{export_id}")
     if metadata.get("error"):
         raise ExportUnavailable("GoatCounter could not finish the export.")
@@ -159,7 +185,10 @@ def export_snapshot(site, request):
             or type(metadata.get("num_rows")) is not int or not 0 <= metadata["num_rows"] <= MAX_ROWS):
         raise ExportUnavailable("Export metadata indicates an incomplete or oversized CSV.")
     # Construct the URL locally; never follow a returned path/download URL.
-    return request(f"export/{export_id}/download", binary=True), metadata["num_rows"], timestamp(item["snapshotAt"])
+    compressed = request(f"export/{export_id}/download", binary=True)
+    if compressed is None:  # HTTP 202
+        return None
+    return compressed, metadata["num_rows"], timestamp(item["snapshotAt"])
 
 
 def report(settings, start, end, request, *, include_traffic=False, environment=None):
@@ -182,6 +211,7 @@ def report(settings, start, end, request, *, include_traffic=False, environment=
                 return finish(900)
         snapshot = export_snapshot(settings.get("site", "predictplayoffs"), request)
         if snapshot is None:
+            result["preparing"] = True
             result["note"] += " The shared hourly export is preparing. Try again in 30 seconds."
             return finish(30)
         compressed, rows, as_of = snapshot
