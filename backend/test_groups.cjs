@@ -11,8 +11,8 @@ class Element {
   constructor() { this.id = ''; this.children = []; this.dataset = {}; this.attributes = {}; this.events = {}; this.textContent = ''; this.classes = new Set();
     this.classList = { add: name => this.classes.add(name), remove: name => this.classes.delete(name),
       toggle: (name, on) => on ? this.classes.add(name) : this.classes.delete(name) }; }
-  get innerHTML() { return ''; }
-  set innerHTML(value) { this.children = []; }
+  get innerHTML() { return this.html || ''; }
+  set innerHTML(value) { this.html = value; this.children = []; }
   getAttribute(name) { return this.attributes[name]; }
   focus() { this.focused = true; }
   getClientRects() { return [1]; }
@@ -25,7 +25,6 @@ class Element {
   close() { this.open = false; this.events.close?.(); }
   querySelector() { return this.children.find(node => node.className === 'group-card') || null; }
   append(...nodes) { this.children.push(...nodes); }
-  prepend(node) { this.children.unshift(node); }
   appendChild(node) { this.append(node); }
   replaceChildren(...nodes) { this.children = nodes; }
   setAttribute(name, value) { this.attributes[name] = value; }
@@ -334,17 +333,22 @@ test('restoring a cached page rechecks membership and disables the shortcut whil
   assert.equal(node(navSelector).href, '/groups');
 });
 
-test('medals follow official rank through ties and alternate sort orders', () => {
+test('shields follow the top three ranks and ties stay visible below third after sorting', () => {
   const { context } = boot();
   const body = new Element();
-  const entries = [30, 20, 10, 10, 5, 0].map((total, i) => ({ leaderboardName: String(i), total, projected: i }));
+  const entries = [30, 20, 10, 10, 5, 5, 0].map((total, i) => ({ leaderboardName: String(i), total, projected: i }));
   context.getLeaderboardSortState = () => ({ key: 'projected', direction: 'descending' });
   context.renderLeaderboardRows(body, context.rankLeaderboardEntries(entries));
   const ranks = body.children.map(row => row.children[0]);
-  assert.deepEqual(ranks.map(cell => cell.children[0].dataset.medal),
-    [undefined, undefined, 'bronze', 'bronze', 'silver', 'gold']);
-  assert.equal(ranks[2].attributes['aria-label'], 'Tied for rank 3');
-  assert.equal(ranks[2].children[0].children[0].textContent, 'T');
+  const places = ranks.map(cell => cell.children[0]);
+  assert.deepEqual(places.map(place => place.dataset.medal),
+    [undefined, undefined, undefined, 'bronze', 'bronze', 'silver', 'gold']);
+  for (const place of places.slice(3)) assert.match(place.innerHTML, /<svg class="leaderboard-shield" aria-hidden="true"/);
+  for (const place of places.slice(0, 3)) assert.equal(place.innerHTML, '');
+  assert.deepEqual(places.map(place => place.children.map(child => child.textContent ?? child).join('')),
+    ['—', 'T5', 'T5', 'T3', 'T3', '2', '1']);
+  assert.equal(ranks[1].attributes['aria-label'], 'Tied for rank 5');
+  assert.equal(ranks[3].attributes['aria-label'], 'Tied for rank 3');
 });
 
 test('saved player rows show only an accessible player name and retain full-row activation', () => {
