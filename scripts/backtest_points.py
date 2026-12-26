@@ -175,7 +175,7 @@ def study(sport, count=SAMPLES, size=500):
             with patch.dict(app.NBA, snapshot if sport == "nba" else {}), \
                     patch.object(app, "frozen_nfl_odds", return_value=snapshot):
                 actual = {m: [float(app.score_prediction(p, final, m)["total"]) for p in picks] for m in MODES}
-            choices = [list(forecast.awards(p, {}, app.exact_seed_values(), app.first_round_games())) for p in picks]
+            choices = [list(forecast.awards(p, app.exact_seed_values(), app.first_round_games())) for p in picks]
             for stage in STAGES:
                 prior = select(rows, stage) if start > 2021 else None
                 models = probabilities(sport, year, totals, games, stage, final, weights, far, count)

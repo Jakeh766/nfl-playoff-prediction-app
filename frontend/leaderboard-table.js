@@ -108,7 +108,7 @@ function addScoreBreakdown(total, row, entry, score, decimals) {
     for (const [label, value, precision] of [
       ["Field + seeding", score.regularSeason, decimals],
       ["Playoffs", score.playoffs, decimals],
-      ["Ceiling", score.ceiling, decimals],
+      [score.ceilingProvisional ? "Provisional ceiling" : "Ceiling", score.ceiling, decimals],
     ]) {
       if (value == null) continue;
       const stat = document.createElement("span");

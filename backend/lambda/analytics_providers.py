@@ -240,6 +240,7 @@ def goatcounter(config, start, end, *, preview_prefix=None):
     # A cookieless visitor estimate is the session count, not a second person ID.
     available = traffic is not None
     coverage = {}
+    retry_at = sessions.pop("exportRetryAt", None)
     if available:
         first = traffic["collectedFrom"][:10]
         last = traffic["asOf"][:10]
@@ -249,6 +250,10 @@ def goatcounter(config, start, end, *, preview_prefix=None):
         coverage["trackingStart"] = goatcounter_sessions.timestamp(settings["sessions_started_at"]).date().isoformat()
         coverage["exportPending"] = cache_seconds < 900
         coverage["exportPreparing"] = sessions.pop("preparing", False)
+    if retry_at:
+        coverage["exportRetryAt"] = retry_at
+        if available:
+            coverage.update(stale=True, message="Showing a previous export covering the selected dates.")
     coverage_note = sessions["note"]
     sessions["note"] = "Cookieless short-lived estimate, not permanent people." if sessions["value"] is not None else "Individual pageviews coverage required; see definitions and coverage."
     metrics = [sessions,

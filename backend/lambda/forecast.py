@@ -8,6 +8,8 @@ from functools import lru_cache
 from pathlib import Path
 from struct import pack as floats, unpack
 
+import ceiling
+
 
 @lru_cache(maxsize=2)
 def frozen(sport):
@@ -79,76 +81,36 @@ def index_samples(sport, count, samples, weights):
     return weights, hits, odds
 
 
-def awards(prediction, results, exact, first):
-    """Each pick, its points and whether official results still permit it."""
-    rounds = results.get("roundWinners", {})
-    markers = results.get("qualification", {})
-    known = [set(rounds.get(k, [])) for k in ("wildCard", "divisional")]
-    eliminated = [set(), set()]
-    for game in results.get("processedGames", {}).values():
-        if game.get("round") in ("wildCard", "divisional"):
-            i = int(game["round"] == "divisional")
-            if known[i].intersection(game["teams"]):
-                eliminated[i].update(set(game["teams"]) - known[i])
+def awards(prediction, exact, first):
+    """Score each pick by team and round, even when the opponent changes."""
     for conf, teams in prediction.get("seeds", {}).items():
-        actual = results.get("seeds", {}).get(conf, [])
-        field = set(actual) | set(results.get("playoffTeams", {}).get(conf, []))
-        field.discard("")
-        field.discard(None)
-        leaders = results.get("divisionWinners", {}).get(conf, {})
-
-        def eligible(t):
-            play_in = results.get("playIn", {}).get(conf)
-            return t in field or (markers.get(t) != "e" and len(field) < len(exact) and (not play_in or t in play_in))
-
         for i, team in enumerate(teams[:len(exact)]):
-            yield "field", team, 5, eligible(team)
-            same = i < len(actual) and actual[i] == team
-            vacant = (i >= len(actual) or not actual[i]) and team not in actual
-            if (i >= 4 and team in leaders.values()) or (i < 4 and markers.get(team) == "y"):
-                vacant = False
-            yield i, team, exact[i], same or (vacant and eligible(team))
-        for division, team in prediction.get("divisionWinners", {}).get(conf, {}).items():
-            yield "division", team, 5, eligible(team) and markers.get(team) != "y" and leaders.get(division, team) == team
+            yield "field", team, 5
+            yield i, team, exact[i]
+        for team in prediction.get("divisionWinners", {}).get(conf, {}).values():
+            yield "division", team, 5
         picks = prediction.get("picks", {}).get(conf, {})
-        champion = rounds.get("conferenceChampions", {}).get(conf)
-        bye = actual[0] if len(exact) == 7 and actual else None
-
-        def alive(team, stage):
-            if not eligible(team) or (stage == 0 and team == bye):
-                return False
-            for i, limit in enumerate((2 * len(first), 4)):
-                if i > stage or (i == 0 and team == bye):
-                    continue
-                if team in eliminated[i] or (len(known[i]) == limit and team not in known[i]):
-                    return False
-            return stage < 2 or not champion or team == champion
-
         for game in first:
-            t = picks.get(game)
-            yield "first", t, 5, alive(t, 0)
+            yield "first", picks.get(game), 5
         for game in ("div-1", "div-2"):
-            t = picks.get(game)
-            yield "second", t, 10, alive(t, 1)
-        t = picks.get("conf")
-        yield "conference", t, 20, alive(t, 2)
-        if t and t == prediction.get("picks", {}).get("superBowl"):
-            yield "title", t, 40, alive(t, 2) and (rounds.get("superBowlChampion") or t) == t
+            yield "second", picks.get(game), 10
+        yield "conference", picks.get("conf"), 20
+    yield "title", prediction.get("picks", {}).get("superBowl"), 40
 
 
 def point_values(choices, sport, mode, totals):
     """Represent awards in cents for both live and replay scoring."""
-    for slot, team, base, possible in choices:
+    for slot, team, base in choices:
         if not team:
             continue
         multiplier = 100
         if mode == "vegas":
             multiplier = round(100 + ((41 - totals[team]) * 2 if sport == "nba" else (8.5 - totals[team]) * 10))
-        yield (slot, team), base * multiplier, possible
+        yield (slot, team), base * multiplier
 
 
 def expected_points(values, odds):
-    return round(sum(odds.get(key, 0) * cents for key, cents, _ in values) / 100, 2)
+    return round(sum(odds.get(key, 0) * cents for key, cents in values) / 100, 2)
 
 
 def attach(table, sport, results, entries, predictions, exact, first, group):
@@ -165,32 +127,44 @@ def attach(table, sport, results, entries, predictions, exact, first, group):
         return {"final": True}
     key = (300000 if sport == "nba" else 200000) + int(results["season"])
     item = table.get_item(Key={"season": key}).get("Item")
-    if not item or item.get("settled") != result_key(results):
-        return None
-    age = datetime.now(timezone.utc) - datetime.fromisoformat(item["updatedAt"])
-    if not 0 <= age.total_seconds() < 86400:
-        return None
-    weights, hits, odds = index_samples(sport, int(item["count"]), bytes(item["samples"]), bytes(item["weights"]))
-    totals = frozen(sport)["totals"]
+    current = item and item.get("settled") == result_key(results)
+    if current:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(item["updatedAt"])
+        current = 0 <= age.total_seconds() < 86400
+    if current:
+        weights, hits, odds = index_samples(sport, int(item["count"]), bytes(item["samples"]), bytes(item["weights"]))
+    games = {frozenset((a, b)): winner for a, b, winner in (item or {}).get("playInResults", [])}
+    config = frozen(sport)
+    conferences = ("East", "West") if sport == "nba" else ("AFC", "NFC")
+    provisional = not all(len(s := results.get("seeds", {}).get(c, [])) == len(exact) and all(s)
+                          for c in conferences)
     estimates, standings = [], []
     for entry, prediction in zip(entries, predictions):
-        choices = list(awards(prediction, results, exact, first))
+        choices = list(awards(prediction, exact, first))
         for mode, score in entry["scores"].items():
-            values = list(point_values(choices, sport, mode, totals))
-            ceiling = sum(cents for _, cents, possible in values if possible)
+            values = list(point_values(choices, sport, mode, config["totals"]))
+            maximum = ceiling.maximum(sport, prediction, results, dict(values), games, config.get("teams"))
+            if maximum is not None:
+                score["ceiling"] = maximum
+                if provisional:
+                    score["ceilingProvisional"] = True
+            if not current:
+                continue
             if group:
                 points = [0] * len(weights)
-                for key, cents, _ in values:
+                for key, cents in values:
                     slot = key[0]
                     # Pack total then field points to preserve the official tiebreak in cents.
                     field = isinstance(slot, int) or slot in ("field", "division")
                     value = cents * (100001 if field else 100000)
                     for i in hits.get(key, ()):
                         points[i] += value
-            estimate = {"projected": expected_points(values, odds), "ceiling": ceiling / 100}
+            estimate = {"projected": expected_points(values, odds)}
             estimates.append((score, estimate))
             if group:
                 standings.append(array("Q", points))
+    if not current:
+        return None
     if group:
         equity = [0.] * len(entries)
         for weight, scores in zip(weights, zip(*standings)):

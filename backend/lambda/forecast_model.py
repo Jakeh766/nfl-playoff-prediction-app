@@ -332,6 +332,8 @@ def refresh(sport, schedule, table):
         outright = []
     model = point_model(sport, results)
     snapshot = pack(sport, point_draws(sport, results, inputs, model), outright)
+    if inputs.play_in:
+        snapshot["playInResults"] = [[*sorted(pair), winner] for pair, winner in inputs.play_in.items()]
     snapshot.update(season=key + 200000, settled=result_key(results), model=f"points-v1-{model}",
                     updatedAt=datetime.now(timezone.utc).isoformat(),
                     lines=sum(bool(p) for _, _, p, _, _ in inputs.remaining) + len(inputs.post))

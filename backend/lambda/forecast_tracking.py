@@ -70,7 +70,7 @@ def measure(api, sport, results, weeks, predictions):
         eligible = [(odds, errors) for cutoff, odds, errors in decoded.values() if pick["savedAt"] <= cutoff]
         if not eligible:
             continue
-        choices = list(forecast.awards(pick, {}, api.exact_seed_values(), api.first_round_games()))
+        choices = list(forecast.awards(pick, api.exact_seed_values(), api.first_round_games()))
         for mode in modes:
             actual = float(api.score_prediction(pick, results, mode)["total"])
             values = list(forecast.point_values(choices, sport, mode, config["totals"]))

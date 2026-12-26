@@ -324,6 +324,18 @@ test("preparing traffic keeps per-page visits visible and retries only traffic a
   assert.doesNotMatch(status.textContent, /Retrying/);
 });
 
+test("missing export ID schedules recovery at the hourly reservation boundary", async () => {
+  const options = { reports: { goatcounter: { exportPending: true,
+    exportRetryAt: new Date(Date.now() + 1800000).toISOString() } } };
+  const app = await boot(options);
+  assert.match(app.elements.get("analytics-reports").children[0].text, /Next export attempt at/);
+  assert.doesNotMatch(app.elements.get("analytics-status").textContent, /Retrying in a minute/);
+  assert.ok(options.retry.delay > 1799000 && options.retry.delay <= 1802000);
+  options.reports.goatcounter = {};
+  await options.retry.callback();
+  assert.doesNotMatch(app.elements.get("analytics-reports").children[0].text, /Next export attempt/);
+});
+
 test("export errors show unavailable and stop promising retries after two attempts", async () => {
   const options = { reports: { goatcounter: { exportPending: true, exportPreparing: false, retryAfter: 60,
     metrics: [{ label: "Pageviews", value: null }] } } };

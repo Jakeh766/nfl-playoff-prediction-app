@@ -627,7 +627,7 @@ async function checkSeedDragging(page, sport) {
       groupName: "Sunday Crew", scoringOption: "classic", status: "Playoffs in progress",
       members: [{ displayName: "JakeH", hasPrediction: true, isCurrentUser: true, isCommissioner: true }],
       forecast: { lines: 0, markets: 0, count: 10000, updatedAt: "2026-12-20T12:00:00Z" },
-      entries: [{ leaderboardName: "JakeH", hasPrediction: true, total: 172, regularSeason: 100, playoffs: 72, projected: 220, ceiling: 255, winProbability: 100 }],
+      entries: [{ leaderboardName: "JakeH", hasPrediction: true, total: 172, regularSeason: 100, playoffs: 72, projected: 220, ceiling: 255, ceilingProvisional: true, winProbability: 100 }],
     } }));
     for (const sport of ["nfl", "nba"]) {
       const start = `${origin}/${sport === "nba" ? "nba" : "index"}.html`;
@@ -656,6 +656,7 @@ async function checkSeedDragging(page, sport) {
       await home.keyboard.press("Escape");
       assert.equal(await winHelp.isVisible(), false);
       await home.locator("#group-leaderboard-table-shell .score-detail-toggle").click();
+      assert.match(await home.locator(".score-detail").textContent(), /Provisional ceiling 255/);
       await home.screenshot({ path: path.join(output, `site-group-${sport}.png`) });
       for (const width of [320, 768, 1280, 390]) {
         await home.setViewportSize({ width, height: 844 });

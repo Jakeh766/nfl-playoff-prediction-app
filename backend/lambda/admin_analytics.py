@@ -112,6 +112,9 @@ def cached_report(provider, start, end, *, preview_prefix=None):
     # This key includes provider and exact dates, in a private per-environment
     # table. Never advance fetchedAt when reusing the last good snapshot.
     previous = json.loads(item["report"]) if item.get("report") else {}
+    # A previous reservation deadline must not schedule another refresh after
+    # it has passed, even if this refresh fails or loses the lease.
+    previous.pop("exportRetryAt", None)
     def last_good():
         if previous.get("status") != "ok" or previous.get("exportPending"):
             return None
@@ -149,6 +152,10 @@ def cached_report(provider, start, end, *, preview_prefix=None):
         if result.get("exportPending"):
             result["retryAfter"] = ttl
             result = last_good() or result
+        if report.get("exportRetryAt"):
+            result["exportRetryAt"] = report["exportRetryAt"]
+            result.pop("retryAfter", None)
+            ttl = min(ttl, max(1, int(datetime.fromisoformat(report["exportRetryAt"]).timestamp()) - now))
     except NotConfigured:
         result.update(status="not_configured", message="Connect this provider using the admin analytics setup guide.",
                       metrics=[], tables=[])

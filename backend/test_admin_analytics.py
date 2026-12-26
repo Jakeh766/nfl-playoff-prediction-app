@@ -304,6 +304,28 @@ class AdminTests(unittest.TestCase):
             admin.handler(event("goatcounter"), None)
             self.assertEqual(admin.PROVIDERS["goatcounter"].call_count, 2)
 
+    def test_missing_export_id_preserves_report_and_expires_at_next_slot(self):
+        now = int(time.time())
+        retry = admin.datetime.fromtimestamp(now + 13, admin.timezone.utc).isoformat()
+        adapter = Mock(side_effect=[{"metrics": [{"value": 8}]},
+                                    {"exportPending": True, "_cache_seconds": 60, "exportRetryAt": retry},
+                                    {"metrics": [{"value": 12}]}])
+        with patch.object(admin, "settings", return_value={}), patch.dict(admin.PROVIDERS, goatcounter=adapter), \
+                patch.object(admin.time, "time", return_value=now) as clock:
+            request = event("goatcounter")
+            admin.handler(request, None)
+            item = next(iter(self.cache.items.values()))
+            item["freshUntil"] = 0
+            stale = json.loads(admin.handler(request, None)["body"])
+            self.assertEqual(stale["metrics"], [{"value": 8}])
+            self.assertEqual(stale["exportRetryAt"], retry)
+            self.assertNotIn("retryAfter", stale)
+            self.assertEqual(item["freshUntil"], now + 13)
+            clock.return_value = now + 13
+            ready = json.loads(admin.handler(request, None)["body"])
+            self.assertEqual(ready["metrics"], [{"value": 12}])
+            self.assertNotIn("exportRetryAt", ready)
+
     def test_pending_goatcounter_export_short_cache_hint_is_internal_and_admin_only(self):
         adapter = Mock(return_value={"metrics": [{"label": "Distinct visitors (GoatCounter sessions)",
                                                  "value": None}], "tables": [], "_cache_seconds": 30})
