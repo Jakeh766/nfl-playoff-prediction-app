@@ -29,6 +29,13 @@ class ExportUnavailable(ValueError):
     """Only fixed application-authored diagnostics may reach the private UI."""
 
 
+class ExportCooldown(ExportUnavailable):
+    def __init__(self, reason, retry_at, previous):
+        super().__init__(reason)
+        self.retry_at = retry_at
+        self.previous = previous
+
+
 def timestamp(value):
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None:
@@ -126,28 +133,45 @@ def export_snapshot(site, request):
     now = int(time.time())
     item = table.get_item(Key=key, ConsistentRead=True).get("Item", {})
     if int(item.get("nextExportAt", 0)) <= now:
+        previous = item.get("previousExport")
+        if item.get("exportId") and item.get("snapshotAt"):
+            previous = {"exportId": item["exportId"], "snapshotAt": item["snapshotAt"]}
         try:
             # Reserve quota BEFORE the network call. A timeout/crash cannot cause
             # another Lambda/date range to start another export in the same hour.
             table.update_item(Key=key,
-                UpdateExpression="SET nextExportAt = :next, expiresAt = :ttl REMOVE exportId, snapshotAt",
+                UpdateExpression="SET nextExportAt = :next, expiresAt = :ttl, previousExport = :prev REMOVE exportId, snapshotAt",
                 ConditionExpression="attribute_not_exists(nextExportAt) OR nextExportAt <= :now",
-                ExpressionAttributeValues={":next": now + EXPORT_INTERVAL, ":now": now, ":ttl": now + 172800})
+                ExpressionAttributeValues={":next": now + EXPORT_INTERVAL, ":now": now, ":ttl": now + 172800,
+                                           ":prev": previous})
         except Exception as error:
             if getattr(error, "response", {}).get("Error", {}).get("Code") != "ConditionalCheckFailedException":
                 raise
             item = table.get_item(Key=key, ConsistentRead=True).get("Item", {})
         else:
-            result = request("export", body={"format": "csv", "start_from_hit_id": 0})
-            export_id = result.get("id")
-            if type(export_id) is not int or not 0 < export_id <= 2_147_483_647:
-                raise ExportUnavailable("GoatCounter returned an invalid export ID.")
-            snapshot = datetime.fromtimestamp(now, timezone.utc).isoformat()
-            table.update_item(Key=key,
-                UpdateExpression="SET exportId = :id, snapshotAt = :snapshot",
-                ConditionExpression="nextExportAt = :next",
-                ExpressionAttributeValues={":id": export_id, ":snapshot": snapshot, ":next": now + EXPORT_INTERVAL})
-            item = {"exportId": export_id, "snapshotAt": snapshot}
+            stage = "create"
+            try:
+                result = request("export", body={"format": "csv", "start_from_hit_id": 0})
+                export_id = result.get("id")
+                if type(export_id) is not int or not 0 < export_id <= 2_147_483_647:
+                    raise ExportUnavailable("GoatCounter returned an invalid export ID.")
+                snapshot = datetime.fromtimestamp(now, timezone.utc).isoformat()
+                stage = "save"
+                table.update_item(Key=key,
+                    UpdateExpression="SET exportId = :id, snapshotAt = :snapshot",
+                    ConditionExpression="nextExportAt = :next",
+                    ExpressionAttributeValues={":id": export_id, ":snapshot": snapshot, ":next": now + EXPORT_INTERVAL})
+                item = {"exportId": export_id, "snapshotAt": snapshot}
+            except Exception as error:
+                reason = "Could not save the export ID." if stage == "save" else "No export ID was received."
+                if isinstance(error, HTTPError):
+                    reason = f"GoatCounter HTTP {int(error.code)}."
+                elif isinstance(error, TimeoutError):
+                    reason = "The export request timed out."
+                elif isinstance(error, ExportUnavailable):
+                    reason = str(error)
+                print(f"analytics_export_failure {stage}: {reason}")
+                raise ExportCooldown(reason, now + EXPORT_INTERVAL, previous) from None
     # A concurrent request can reserve quota before saving its ID. Don't
     # keep polling an old reservation after a lost POST response.
     reserved_at = int(item.get("nextExportAt", 0)) - EXPORT_INTERVAL
@@ -168,7 +192,10 @@ def export_snapshot(site, request):
         if snapshot is not None:
             return snapshot
     if not item.get("exportId"):
-        raise ExportUnavailable("No export ID was received for this hour.")
+        if now - reserved_at <= 10:
+            return None  # The reservation owner may still be saving the ID.
+        raise ExportCooldown("No export ID was received for this hour.", int(item["nextExportAt"]),
+                             item.get("previousExport"))
     return None
 
 
@@ -209,7 +236,22 @@ def report(settings, start, end, request, *, include_traffic=False, environment=
             result["note"] += f" Tracking began {collected_from.isoformat()}. Earlier site-wide counts cannot be reconstructed."
             if end < collected_from.date() or not include_traffic:
                 return finish(900)
-        snapshot = export_snapshot(settings.get("site", "predictplayoffs"), request)
+        try:
+            snapshot = export_snapshot(settings.get("site", "predictplayoffs"), request)
+        except ExportCooldown as error:
+            retry = datetime.fromtimestamp(error.retry_at, timezone.utc).isoformat()
+            result["exportRetryAt"] = retry
+            result["note"] += f" {error} Next export allowed at {retry}."
+            previous = error.previous
+            if not previous:
+                return finish(60)
+            # Never pass off an unfinished UTC day as a complete range.
+            prior = timestamp(previous["snapshotAt"])
+            if prior.date() <= end or time.time() - prior.timestamp() >= 86400:
+                return finish(60)
+            snapshot = read_export(previous, request)
+            if snapshot is None:
+                return finish(60)
         if snapshot is None:
             result["preparing"] = True
             result["note"] += " The shared hourly export is preparing. Try again in 30 seconds."

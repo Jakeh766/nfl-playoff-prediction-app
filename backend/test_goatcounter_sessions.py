@@ -63,7 +63,8 @@ class ExportCache:
             if ":now" in values:
                 if self.item.get("nextExportAt", 0) > values[":now"]:
                     raise ConditionalFailure()
-                self.item = {"nextExportAt": values[":next"], "expiresAt": values[":ttl"]}
+                self.item = {"nextExportAt": values[":next"], "expiresAt": values[":ttl"],
+                             "previousExport": values[":prev"]}
             else:
                 if self.item["nextExportAt"] != values[":next"]:
                     raise ConditionalFailure()
@@ -243,10 +244,49 @@ class SessionTests(unittest.TestCase):
         sleep.assert_not_called()
         self.assertEqual(ttl, 60)
         self.assertIn("No export ID", retry["note"])
+        self.assertEqual(result["exportRetryAt"], retry["exportRetryAt"])
+        self.assertEqual(sessions.timestamp(retry["exportRetryAt"]).timestamp(), NOW + sessions.EXPORT_INTERVAL)
         self.assertNotIn("preparing", retry)
         self.assertIsNone(result["value"])
         self.assertNotIn("PRIVATE-TOKEN", json.dumps(result))
         failed.assert_called_once()
+
+    def test_missing_id_reuses_only_completed_days_from_unexpired_export(self):
+        sessions.report(SETTINGS, START, END, self.request)
+        def api(suffix, **kwargs):
+            if suffix == "export":
+                raise TimeoutError("PRIVATE")
+            return self.request(suffix, **kwargs)
+        request = Mock(side_effect=api)
+        with patch.object(sessions.time, "time", return_value=NOW + sessions.EXPORT_INTERVAL):
+            first, _, traffic = sessions.report(SETTINGS, START, START, request, include_traffic=True)
+        with patch.object(sessions.time, "time", return_value=NOW + sessions.EXPORT_INTERVAL + 60):
+            again, _ = sessions.report(SETTINGS, START, START, request)
+            incomplete, _ = sessions.report(SETTINGS, START, END, request)
+        self.assertEqual(first["value"], 2)
+        self.assertEqual(again["value"], 2)
+        self.assertEqual(first["exportRetryAt"], again["exportRetryAt"])
+        self.assertEqual(sessions.timestamp(traffic["asOf"]).timestamp(), NOW)
+        self.assertIsNone(incomplete["value"])
+        self.assertEqual(sum(c.args[0] == "export" for c in request.call_args_list), 1)
+        self.assertNotIn("PRIVATE", json.dumps([first, again, self.cache.item]))
+        with patch.object(sessions.time, "time", return_value=NOW + 86400):
+            expired, _ = sessions.report(SETTINGS, START, START, request)
+        self.assertIsNone(expired["value"])
+        self.assertEqual(request.call_args_list[-1].args[0], "export")
+
+    def test_production_fallback_filters_shared_export_and_reports_its_original_time(self):
+        sessions.report(SETTINGS, START, END, self.request)
+        data = export([row(), row(path="/prod/nba", session=SESSION_B)])
+        with patch.dict(os.environ, {"ENVIRONMENT": "prod"}), \
+                patch.object(sessions.time, "time", return_value=NOW + sessions.EXPORT_INTERVAL), \
+                patch.object(providers, "http_json", side_effect=[TimeoutError(), self.request("export/123")]), \
+                patch.object(providers, "http_export", return_value=data):
+            report = providers.goatcounter({"goatcounter": {**SETTINGS, "token": "test"}}, START, START)
+        self.assertTrue(report["stale"])
+        self.assertEqual(sessions.timestamp(report["exportRetryAt"]).timestamp(), NOW + 2 * sessions.EXPORT_INTERVAL)
+        self.assertEqual(sessions.timestamp(report["exportAsOf"]).timestamp(), NOW)
+        self.assertEqual(report["tables"][1]["rows"], [{"page": "/nba", "pageviews": 1}])
 
     def test_concurrent_date_ranges_cannot_create_duplicate_hourly_exports(self):
         request = Mock(side_effect=self.request)
