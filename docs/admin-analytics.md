@@ -368,10 +368,15 @@ when all delayed reports request it. Failures use the one-minute interval.
 An hourly export reservation is shared across environments, ranges and Lambda containers,
 including uncertain failed creation. Four requests/second and one bounded GET
 retry handle GoatCounter quotas; export creation is never retried.
+If the reservation has no saved ID, the dashboard schedules its next attempt
+for the next allowed export time. It can re-read the prior export for complete
+UTC days when the snapshot is less than 24 hours old. The same CSV validation
+and environment filters apply. The report identifies stale data. Creation
+and ID storage failures log only a fixed diagnostic and optional HTTP status.
 Exports are bounded to 2 MB compressed, 10 MB decompressed and 100,000 rows;
 version, fields, row count and completion are validated. Malformed or oversized
 exports never show partial counts. Raw exports/session IDs stay in server memory;
-only aggregates and the export ID/request time are cached. GoatCounter's
+only aggregates and current and previous export IDs and times are cached. GoatCounter's
 eight-hour identifying link does not delete historical random session IDs;
 review its pageview retention settings separately.
 

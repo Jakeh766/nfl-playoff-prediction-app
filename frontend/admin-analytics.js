@@ -59,8 +59,11 @@
   let denied = false;
   let generation = 0;
   let retryTimer;
+  let exportTimer;
   function cancelRetry() {
     if (retryTimer) window.clearTimeout(retryTimer);
+    if (exportTimer) window.clearTimeout(exportTimer);
+    exportTimer = undefined;
     retryTimer = undefined;
   }
 
@@ -632,7 +635,9 @@
       if (data.range?.start < data.trackingStart) notice.push(data.range.end < data.trackingStart
         ? `Tracking began ${data.trackingStart} (UTC), after these dates. Choose a later range for sessions and pageviews.`
         : `Tracking began ${data.trackingStart} (UTC). Traffic totals cover only the measured days.`);
-      if (data.exportPreparing) notice.push("GoatCounter is preparing session data. Unique visits by page are available now.");
+      if (data.exportRetryAt) notice.push("The hourly export ID is missing. Next export attempt at " +
+        new Date(data.exportRetryAt).toLocaleTimeString() + " local time.");
+      else if (data.exportPreparing) notice.push("GoatCounter is preparing session data. Unique visits by page are available now.");
       else if (data.exportPending) notice.push("Session data is delayed. See Definitions and coverage for details.");
       if (data.partialRange && data.exportAsOf?.slice(0, 10) < data.range?.end) notice.push("Data through " + data.exportAsOf.slice(0, 10) + " UTC.");
       section.append(element("p", notice.join(" "), "analytics-notice"));
@@ -824,6 +829,14 @@
         const activity = loaded.get("custom");
         activity?.updateEngagement?.(engagementEstimate(activity.data, loaded.get("goatcounter")?.data, params));
         const available = [...loaded.values()].filter(({ data }) => data.status === "ok").length;
+        const retryAt = Date.parse(loaded.get("goatcounter")?.data.exportRetryAt);
+        if (Number.isFinite(retryAt) && !exportTimer) {
+          exportTimer = window.setTimeout(() => {
+            if (!denied && generation === revision && start.value === params.get("start") && end.value === params.get("end")) {
+              return loadReports();
+            }
+          }, Math.max(30000, retryAt - Date.now() + 2000));
+        }
         const delayed = providers.filter(provider => {
           const data = loaded.get(provider)?.data;
           return data?.retryAfter || data?.status === "unavailable";
