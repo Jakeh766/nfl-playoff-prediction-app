@@ -1,13 +1,34 @@
 # NFL and NBA leaderboard forecasts
 
 Official points set rank and group history. Open a total for the field and
-playoff breakdown and a ceiling. The ceiling adds individually open picks and
-can overstate the attainable maximum when picks conflict. Projected points are
+playoff breakdown and a ceiling. Projected points are
 the weighted average final score, including points already earned. A group's
 Win % uses only submitted entries in its selected scoring mode. It compares
 each member on the same simulated season, applies the official points and
 field-points tiebreak, and splits any remaining ties. Display rounding can
 make percentages sum to slightly more or less than 100.
+
+## Score ceiling
+
+With seeds fixed, the ceiling is the highest final score a single legal
+bracket can produce. It includes points already earned. The calculation
+checks every remaining playoff outcome against confirmed winners, independent
+of the random forecast draws. Each conference has at most 64 NFL finishes
+with a bye and reseeding, or 128 NBA finishes with fixed matchups. Only one
+conference can earn the chosen team's title points, so its best finish can
+include a title win against any finalist from the other conference. The two
+conference maxima then add up to the overall maximum. A confirmed league
+champion freezes the ceiling at the official total.
+
+Before seeding is complete, the **provisional ceiling** maximizes over fields
+consistent with recorded clinches, eliminations, exact seeds, NFL division
+rules and NBA Play-In paths. It does not solve the remaining regular-season
+schedule or standings tiebreakers, so some seedings may be unreachable.
+Completed Play-In results are carried separately in the forecast snapshot
+until the first-round matchups establish the last two seeds. Missing or
+expired draws suppress projections and group win percentages, while the
+ceiling can still use recorded results. Conflicting results that leave no
+valid bracket suppress the ceiling.
 
 ## Refresh and failure handling
 

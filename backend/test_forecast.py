@@ -101,7 +101,11 @@ class ForecastTests(unittest.TestCase):
         for options in ({"age": 25}, {"changed": True}):
             meta, scores = self.board("nfl", [p], [p], **options)
             self.assertIsNone(meta)
-            self.assertEqual(scores[0]["classic"], {"total": 0})
+            score = scores[0]["classic"]
+            self.assertEqual(score["total"], 0)
+            self.assertNotIn("projected", score)
+            self.assertEqual(score["ceiling"], 300)
+            self.assertEqual(score.get("ceilingProvisional", False), not options.get("changed"))
 
     def test_winners_are_final_and_actual_field_breaks_ties(self):
         entries = [{"total": 90, "regularSeason": field, "scores": {"classic": {"total": 90}}}
@@ -109,6 +113,7 @@ class ForecastTests(unittest.TestCase):
         forecast.attach(None, "nba", {"roundWinners": {"superBowlChampion": "Miami Heat"}},
                         entries, [], (), (), True)
         self.assertEqual([e["scores"]["classic"]["winProbability"] for e in entries], [50, 0, 50])
+        self.assertEqual([e["scores"]["classic"]["ceiling"] for e in entries], [90, 90, 90])
 
     def test_api_joins_only_aggregate_forecasts_and_bypasses_history(self):
         p = {**fixture("nfl"), "profileKey": "user-a"}
@@ -171,8 +176,10 @@ class ForecastTests(unittest.TestCase):
             self.assertNotIn(first[0], row)
             self.assertIn(first[4], row[4:7])
             self.assertIn(first[1], row[:4])
-        self.assertFalse(any(possible for _, t, _, possible in forecast.awards(
-            p, results, app.exact_seed_values(), app.first_round_games()) if t == first[0]))
+        # Kansas City loses field, division, top seed and divisional win points.
+        points = dict(forecast.point_values(forecast.awards(p, app.exact_seed_values(), app.first_round_games()),
+                                            "nfl", "classic", {}))
+        self.assertEqual(forecast.ceiling.maximum("nfl", p, results, points, {}, None), 275)
 
     def test_completed_play_in_games_determine_remaining_nba_slots(self):
         teams = model.nba.CONFIG["teams"]["East"]
