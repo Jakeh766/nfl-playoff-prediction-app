@@ -56,19 +56,26 @@ class ExportCache:
         with self.lock:
             return {"Item": self.item.copy()}
 
-    def update_item(self, Key, UpdateExpression, ExpressionAttributeValues, **_kwargs):
+    def update_item(self, Key, UpdateExpression, ExpressionAttributeValues, ConditionExpression, **_kwargs):
         with self.lock:
             values = ExpressionAttributeValues
             self.writes.append(json.dumps(values))
             if ":now" in values:
                 if self.item.get("nextExportAt", 0) > values[":now"]:
                     raise ConditionalFailure()
-                self.item = {"nextExportAt": values[":next"], "expiresAt": values[":ttl"],
-                             "previousExport": values[":prev"]}
             else:
                 if self.item["nextExportAt"] != values[":next"]:
                     raise ConditionalFailure()
-                self.item.update(exportId=values[":id"], snapshotAt=values[":snapshot"])
+                if "pendingUntil" in ConditionExpression and self.item.get("pendingUntil") != values[":next"]:
+                    raise ConditionalFailure()
+            # Exercise the actual SET/REMOVE fields, including what survives
+            # the gap between reserving quota and receiving a response.
+            assignments, _, removals = UpdateExpression.removeprefix("SET ").partition(" REMOVE ")
+            for assignment in assignments.split(", "):
+                name, param = assignment.split(" = ")
+                self.item[name] = values[param]
+            for name in removals.split(", "):
+                self.item.pop(name, None)
 
 
 class SessionTests(unittest.TestCase):
@@ -204,13 +211,15 @@ class SessionTests(unittest.TestCase):
         return export([row(), row(path="/privacy", session=SESSION_B)])
 
     def test_partial_range_uses_only_measured_days_and_skips_stats(self):
-        def api(url, token, body=None):
+        def api(url, token, body=None, *, timeout=4):
             return self.request(url.split("/api/v0/")[1], body=body)
         with patch.object(providers, "http_json", side_effect=api) as reads, \
                 patch.object(providers, "http_export", return_value=self.request("export/123/download", binary=True)):
             report = providers.goatcounter({"goatcounter": {**SETTINGS, "token": "test"}},
                                            date(2026, 10, 4), END)
         self.assertEqual(reads.call_count, 2)
+        self.assertEqual(reads.call_args_list[0].kwargs, {"timeout": 7})
+        self.assertEqual(reads.call_args_list[1].kwargs, {})
         self.assertTrue(report["partialRange"])
         self.assertEqual(report["trackingStart"], "2026-10-05")
         self.assertEqual([m["value"] for m in report["metrics"][:2]], [2, 2])
@@ -243,7 +252,7 @@ class SessionTests(unittest.TestCase):
             retry, ttl = sessions.report(SETTINGS, END, END, failed)
         sleep.assert_not_called()
         self.assertEqual(ttl, 60)
-        self.assertIn("No export ID", retry["note"])
+        self.assertIn("timed out", retry["note"])
         self.assertEqual(result["exportRetryAt"], retry["exportRetryAt"])
         self.assertEqual(sessions.timestamp(retry["exportRetryAt"]).timestamp(), NOW + sessions.EXPORT_INTERVAL)
         self.assertNotIn("preparing", retry)
@@ -275,6 +284,116 @@ class SessionTests(unittest.TestCase):
         self.assertIsNone(expired["value"])
         self.assertEqual(request.call_args_list[-1].args[0], "export")
 
+    def test_existing_id_is_never_removed_during_a_failed_replacement(self):
+        sessions.report(SETTINGS, START, END, self.request)
+        original = self.cache.item.copy()
+        during = []
+        def timeout(suffix, **kwargs):
+            during.append(self.cache.item.copy())
+            raise TimeoutError("PRIVATE")
+        with patch.object(sessions.time, "time", return_value=NOW + sessions.EXPORT_INTERVAL):
+            failed, _ = sessions.report(SETTINGS, START, END, timeout)
+        for item in [during[0], self.cache.item]:
+            self.assertEqual(item.get("exportId"), original["exportId"])
+            self.assertEqual(item.get("snapshotAt"), original["snapshotAt"])
+        with patch.object(sessions.time, "time", return_value=NOW + sessions.EXPORT_INTERVAL + 60):
+            later, _ = sessions.report(SETTINGS, START, END, timeout)
+        self.assertIsNone(later["value"])
+        self.assertEqual(len(during), 1)
+        self.assertIn("timed out", later["note"])
+        self.assertEqual(failed["exportRetryAt"], later["exportRetryAt"])
+        self.assertNotIn("PRIVATE", json.dumps([failed, later, self.cache.writes]))
+
+    def test_transient_save_failure_recovers_id_without_second_post(self):
+        write = self.cache.update_item
+        attempts = []
+        def flaky(**kwargs):
+            if ":id" in kwargs["ExpressionAttributeValues"]:
+                attempts.append(1)
+                if len(attempts) == 1:
+                    raise TimeoutError("PRIVATE")
+            return write(**kwargs)
+        request = Mock(side_effect=self.request)
+        with patch.object(self.cache, "update_item", side_effect=flaky):
+            first, _ = sessions.report(SETTINGS, START, END, request)
+            second, _ = sessions.report(SETTINGS, START, END, request)
+        self.assertEqual((first["value"], second["value"]), (2, 2))
+        self.assertEqual(self.cache.item["exportId"], 123)
+        self.assertEqual(sum(c.args[0] == "export" for c in request.call_args_list), 1)
+
+    @patch.object(sessions.time, "sleep")
+    def test_lost_write_acknowledgement_reads_back_committed_id(self, _sleep):
+        write = self.cache.update_item
+        def lost_ack(**kwargs):
+            write(**kwargs)
+            if ":id" in kwargs["ExpressionAttributeValues"]:
+                raise TimeoutError("PRIVATE")
+        request = Mock(side_effect=self.request)
+        with patch.object(self.cache, "update_item", side_effect=lost_ack):
+            report, _ = sessions.report(SETTINGS, START, END, request)
+        self.assertEqual(report["value"], 2)
+        self.assertNotIn("pendingUntil", self.cache.item)
+        self.assertNotIn("exportFailure", self.cache.item)
+        self.assertEqual(sum(c.args[0] == "export" for c in request.call_args_list), 1)
+
+    @patch.object(sessions.time, "sleep")
+    def test_failed_storage_still_serves_returned_id_and_preserves_diagnostic(self, _sleep):
+        write = self.cache.update_item
+        def fail_save(**kwargs):
+            if ":id" in kwargs["ExpressionAttributeValues"]:
+                raise TimeoutError("PRIVATE")
+            write(**kwargs)
+        request = Mock(side_effect=self.request)
+        with patch.object(self.cache, "update_item", side_effect=fail_save):
+            first, _ = sessions.report(SETTINGS, START, END, request)
+            later, _ = sessions.report(SETTINGS, START, END, request)
+        self.assertEqual(first["value"], 2)
+        self.assertIn("could not save", later["exportIssue"])
+        self.assertEqual(self.cache.item["exportFailure"], "save")
+        self.assertNotIn("PRIVATE", json.dumps([later, self.cache.writes]))
+        self.assertEqual(sum(c.args[0] == "export" for c in request.call_args_list), 1)
+
+    def test_rejected_create_honors_rate_limit_reset_and_clears_diagnostic_on_success(self):
+        failure = HTTPError("https://private.example", 429, "PRIVATE", {"Retry-After": "120"}, None)
+        request = Mock(side_effect=failure)
+        result, _ = sessions.report(SETTINGS, START, END, request)
+        self.assertEqual(sessions.timestamp(result["exportRetryAt"]).timestamp(), NOW + 125)
+        with patch.object(sessions.time, "time", return_value=NOW + 124):
+            other, _ = sessions.report(SETTINGS, END, END, request)
+        request.assert_called_once()
+        self.assertIn("HTTP 429", other["exportIssue"])
+        self.assertNotIn("PRIVATE", json.dumps([other, self.cache.item]))
+        with patch.object(sessions.time, "time", return_value=NOW + 125):
+            ready, _ = sessions.report(SETTINGS, START, END, self.request)
+        self.assertEqual(ready["value"], 2)
+        self.assertNotIn("exportFailure", self.cache.item)
+        self.assertNotIn("pendingUntil", self.cache.item)
+
+    def test_uncertain_responses_never_release_quota_early(self):
+        for status, delay in [(503, "20"), (429, "invalid"), (429, "999999")]:
+            with self.subTest(status=status, delay=delay):
+                self.cache.item.clear()
+                failure = HTTPError("https://private.example", status, "PRIVATE", {"Retry-After": delay}, None)
+                result, _ = sessions.report(SETTINGS, START, END, Mock(side_effect=failure))
+                self.assertEqual(sessions.timestamp(result["exportRetryAt"]).timestamp(), NOW + sessions.EXPORT_INTERVAL)
+
+    def test_late_writer_cannot_replace_newer_id_or_publish_a_failure(self):
+        deadline = NOW + sessions.EXPORT_INTERVAL
+        self.cache.item = {"nextExportAt": deadline + sessions.EXPORT_INTERVAL, "exportId": 456,
+                           "snapshotAt": "2026-10-06T13:00:05Z"}
+        winner = self.cache.item.copy()
+        self.assertEqual(sessions.save_export(self.cache, {}, deadline, 123, NOW), winner)
+        sessions.record_failure(self.cache, {}, deadline, "timeout", NOW + 60)
+        self.assertEqual(self.cache.item, winner)
+
+    def test_legacy_missing_id_uses_previous_metadata_and_ignores_untrusted_error_text(self):
+        self.cache.item = {"nextExportAt": NOW + 300, "exportFailure": "PRIVATE",
+                           "previousExport": {"exportId": 123, "snapshotAt": "2026-10-06T11:00:00Z"}}
+        result, _ = sessions.report(SETTINGS, START, START, self.request)
+        self.assertEqual(result["value"], 2)
+        self.assertIn("No response was saved", result["exportIssue"])
+        self.assertNotIn("PRIVATE", json.dumps(result))
+
     def test_production_fallback_filters_shared_export_and_reports_its_original_time(self):
         sessions.report(SETTINGS, START, END, self.request)
         data = export([row(), row(path="/prod/nba", session=SESSION_B)])
@@ -296,8 +415,10 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(all(result["value"] in {None, 0, 2} for result, _ in reports))
 
     def test_concurrent_request_picks_up_id_after_reservation_without_another_post(self):
-        self.cache.item = {"nextExportAt": NOW + sessions.EXPORT_INTERVAL}
+        self.cache.item = {"nextExportAt": NOW + sessions.EXPORT_INTERVAL, "pendingUntil": NOW + sessions.EXPORT_INTERVAL,
+                           "exportId": 111, "snapshotAt": "2026-10-06T10:00:00Z"}
         def publish_id(_delay):
+            self.cache.item.pop("pendingUntil")
             self.cache.item.update(exportId=123, snapshotAt="2026-10-06T12:00:00Z")
         request = Mock(side_effect=self.request)
         with patch.object(sessions.time, "sleep", side_effect=publish_id):
@@ -308,7 +429,7 @@ class SessionTests(unittest.TestCase):
     @patch.object(sessions.time, "sleep")
     def test_first_load_waits_for_background_export_without_falling_back_to_stats(self, sleep):
         metadata = iter([{"finished_at": None}, {"finished_at": None}, self.request("export/123")])
-        def api(url, token, body=None):
+        def api(url, token, body=None, *, timeout=4):
             if url.endswith("/export/123"):
                 return next(metadata)
             if "/stats/" in url:
@@ -339,9 +460,10 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(ready["value"], 2)
 
     def test_slow_initial_request_skips_extra_polls_and_keeps_per_page_counts(self):
-        def api(url, token, body=None):
+        def api(url, token, body=None, *, timeout=4):
             if url.endswith("/export"):
                 clock.return_value = 4
+                sessions.time.time.return_value = NOW + 4
                 return {"id": 123}
             if url.endswith("/export/123"):
                 return {"finished_at": None}
@@ -351,6 +473,8 @@ class SessionTests(unittest.TestCase):
                 patch.object(sessions.time, "sleep") as sleep:
             report = providers.goatcounter({"goatcounter": {**SETTINGS, "token": "test"}}, START, END)
         self.assertEqual(reads.call_count, 4)
+        self.assertEqual(self.cache.item["nextExportAt"], NOW + 4 + sessions.EXPORT_INTERVAL)
+        self.assertEqual(sessions.timestamp(self.cache.item["snapshotAt"]).timestamp(), NOW)
         sleep.assert_not_called()
         self.assertTrue(report["exportPreparing"])
         self.assertTrue(report["exportPending"])
@@ -380,7 +504,7 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn("private.example", json.dumps(result))
 
     def test_export_failure_does_not_hide_existing_per_page_provider_metrics(self):
-        def stats(url, token, body=None):
+        def stats(url, token, body=None, *, timeout=4):
             if "/stats/total?" in url:
                 return {"total": 3, "total_events": 0}
             if "/stats/hits?" in url:
