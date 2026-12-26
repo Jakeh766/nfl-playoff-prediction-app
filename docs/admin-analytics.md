@@ -284,7 +284,7 @@ environment paths. Legacy unprefixed traffic remains dev-only. Production CSP
 permits only the existing GoatCounter script and count origins. First-party active-time
 collection uses the same privacy behavior in both environments and each environment's own cache.
 
-The hourly export reservation and ID/time are shared in the existing dev cache.
+The hourly export reservation, ID, timestamp and failure code are shared in the existing dev cache.
 Production has only GetItem/UpdateItem on `goatcounter-export:v1:predictplayoffs`
 using a DynamoDB LeadingKeys condition; it cannot read dev reports or engagement
 counters. Raw exports and session IDs stay in memory. The dev preview caches its own aggregate reports in dev. No additional site, table or schedule
@@ -365,18 +365,32 @@ including when the download returns HTTP 202. If the export is still running
 and no previous report covers those exact dates, Traffic shows **Preparing…**
 alongside unique visits per page. The dashboard retries after about 30 seconds
 when all delayed reports request it. Failures use the one-minute interval.
-An hourly export reservation is shared across environments, ranges and Lambda containers,
-including uncertain failed creation. Four requests/second and one bounded GET
-retry handle GoatCounter quotas; export creation is never retried.
-If the reservation has no saved ID, the dashboard schedules its next attempt
-for the next allowed export time. It can re-read the prior export for complete
-UTC days when the snapshot is less than 24 hours old. The same CSV validation
-and environment filters apply. The report identifies stale data. Creation
-and ID storage failures log only a fixed diagnostic and optional HTTP status.
+One reservation coordinates export creation across environments, ranges and
+Lambda containers. Reserving a slot leaves the current ID and timestamp intact.
+The backend publishes the replacement pair together only if it still owns the
+slot. A write failure allows one more conditional write of the same ID. If the
+first write succeeded but its acknowledgment was lost, the backend reads back
+the saved pair. If storage remains unavailable, the caller can still use the
+ID it received directly from GoatCounter.
+
+The creation request has a seven-second socket timeout and is never replayed.
+The next slot starts an hour plus five seconds after a successful response.
+An uncertain outcome keeps the full reservation. Only an explicit HTTP 429
+with a numeric Retry-After can shorten it, with five seconds of padding and a
+one-minute minimum. Reads retain their four-second timeout and one bounded
+retry for transient errors. Requests are paced at four per second per report.
+
+If a new ID cannot be saved, the dashboard schedules its next attempt for
+the next allowed time. It can re-read the prior export for complete UTC days
+when the snapshot is less than 24 hours old. The same CSV validation and
+environment filters apply. The report identifies stale data. A fixed error
+code or HTTP status stays with the reservation until the next attempt so
+subsequent reports can explain the failure without access to logs. An
+interrupted reservation with no recorded cause is reported separately.
 Exports are bounded to 2 MB compressed, 10 MB decompressed and 100,000 rows;
 version, fields, row count and completion are validated. Malformed or oversized
 exports never show partial counts. Raw exports/session IDs stay in server memory;
-only aggregates and current and previous export IDs and times are cached. GoatCounter's
+only aggregates, export metadata and the fixed diagnostic are cached. GoatCounter's
 eight-hour identifying link does not delete historical random session IDs;
 review its pageview retention settings separately.
 

@@ -635,7 +635,7 @@
       if (data.range?.start < data.trackingStart) notice.push(data.range.end < data.trackingStart
         ? `Tracking began ${data.trackingStart} (UTC), after these dates. Choose a later range for sessions and pageviews.`
         : `Tracking began ${data.trackingStart} (UTC). Traffic totals cover only the measured days.`);
-      if (data.exportRetryAt) notice.push("The hourly export ID is missing. Next export attempt at " +
+      if (data.exportRetryAt) notice.push((data.exportIssue || "The hourly export ID is missing.") + " Next export attempt at " +
         new Date(data.exportRetryAt).toLocaleTimeString() + " local time.");
       else if (data.exportPreparing) notice.push("GoatCounter is preparing session data. Unique visits by page are available now.");
       else if (data.exportPending) notice.push("Session data is delayed. See Definitions and coverage for details.");
