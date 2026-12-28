@@ -115,6 +115,7 @@ def cached_report(provider, start, end, *, preview_prefix=None):
     # A previous reservation deadline must not schedule another refresh after
     # it has passed, even if this refresh fails or loses the lease.
     previous.pop("exportRetryAt", None)
+    previous.pop("exportIssue", None)
     def last_good():
         if previous.get("status") != "ok" or previous.get("exportPending"):
             return None
@@ -154,6 +155,8 @@ def cached_report(provider, start, end, *, preview_prefix=None):
             result = last_good() or result
         if report.get("exportRetryAt"):
             result["exportRetryAt"] = report["exportRetryAt"]
+            if report.get("exportIssue"):
+                result["exportIssue"] = report["exportIssue"]
             result.pop("retryAfter", None)
             ttl = min(ttl, max(1, int(datetime.fromisoformat(report["exportRetryAt"]).timestamp()) - now))
     except NotConfigured:

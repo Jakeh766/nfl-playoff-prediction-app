@@ -326,14 +326,15 @@ test("preparing traffic keeps per-page visits visible and retries only traffic a
 
 test("missing export ID schedules recovery at the hourly reservation boundary", async () => {
   const options = { reports: { goatcounter: { exportPending: true,
+    exportIssue: "GoatCounter returned HTTP 429 for the export request.",
     exportRetryAt: new Date(Date.now() + 1800000).toISOString() } } };
   const app = await boot(options);
-  assert.match(app.elements.get("analytics-reports").children[0].text, /Next export attempt at/);
+  assert.match(app.elements.get("analytics-reports").children[0].text, /HTTP 429.*Next export attempt at/);
   assert.doesNotMatch(app.elements.get("analytics-status").textContent, /Retrying in a minute/);
   assert.ok(options.retry.delay > 1799000 && options.retry.delay <= 1802000);
   options.reports.goatcounter = {};
   await options.retry.callback();
-  assert.doesNotMatch(app.elements.get("analytics-reports").children[0].text, /Next export attempt/);
+  assert.doesNotMatch(app.elements.get("analytics-reports").children[0].text, /HTTP 429|Next export attempt/);
 });
 
 test("export errors show unavailable and stop promising retries after two attempts", async () => {

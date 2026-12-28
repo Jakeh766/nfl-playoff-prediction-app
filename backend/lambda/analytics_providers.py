@@ -32,11 +32,11 @@ class NoRedirect(HTTPRedirectHandler):
         raise ValueError("Provider redirects are not allowed")
 
 
-def http_json(url, token, body=None):
+def http_json(url, token, body=None, *, timeout=4):
     request = Request(url, headers={"Authorization": f"Bearer {token}",
                                    "Content-Type": "application/json", "Accept": "application/json"},
                       data=json.dumps(body).encode() if body is not None else None)
-    with build_opener(NoRedirect).open(request, timeout=4) as result:
+    with build_opener(NoRedirect).open(request, timeout=timeout) as result:
         data = result.read(2_000_001)
         if len(data) > 2_000_000:
             raise ValueError("Provider response too large")
@@ -218,7 +218,10 @@ def goatcounter(config, start, end, *, preview_prefix=None):
                 url = f"{base}/{suffix}"
                 if binary:
                     return http_export(url, token)
-                return http_json(url, token, body) if body is not None else http_json(url, token)
+                # The creation response is the only way to learn the ID.
+                # Allow extra time for it while leaving room for two reads
+                # inside the dashboard's 18-second request timeout.
+                return http_json(url, token, body, timeout=7) if body is not None else http_json(url, token)
             except HTTPError as error:
                 # POST must never be retried: a lost response may already have
                 # created an export and consumed the site's hourly quota.
@@ -252,6 +255,7 @@ def goatcounter(config, start, end, *, preview_prefix=None):
         coverage["exportPreparing"] = sessions.pop("preparing", False)
     if retry_at:
         coverage["exportRetryAt"] = retry_at
+        coverage["exportIssue"] = sessions.pop("exportIssue")
         if available:
             coverage.update(stale=True, message="Showing a previous export covering the selected dates.")
     coverage_note = sessions["note"]

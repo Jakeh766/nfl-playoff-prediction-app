@@ -8,7 +8,7 @@ import io
 import os
 import re
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import boto3
 
@@ -125,77 +125,142 @@ def distinct_count(compressed, start, end, collected_from, expected_rows):
     return traffic_counts(compressed, start, end, collected_from, expected_rows)["sessions"]
 
 
+# Only these diagnostic codes (or an HTTP status) may cross requests.
+EXPORT_FAILURES = {
+    "timeout": "The export request timed out before an ID was received.",
+    "invalid": "GoatCounter returned an invalid export ID.",
+    "create": "The export request failed before an ID could be read.",
+    "save": "The dashboard could not save the new export ID.",
+    "interrupted": "No response was saved for this export reservation.",
+}
+
+
+def failure_message(code):
+    if not isinstance(code, str):
+        return EXPORT_FAILURES["interrupted"]
+    if re.fullmatch(r"http_[45][0-9]{2}", code):
+        return f"GoatCounter returned HTTP {code[-3:]} for the export request."
+    return EXPORT_FAILURES.get(code, EXPORT_FAILURES["interrupted"])
+
+
+def previous_export(item):
+    if item.get("exportId") and item.get("snapshotAt"):
+        return {"exportId": item["exportId"], "snapshotAt": item["snapshotAt"]}
+    return item.get("previousExport")  # Reservations written before the upgrade.
+
+
+def record_failure(table, key, deadline, code, retry_at):
+    # The first report can expire well before the next slot. Preserve the
+    # cause for subsequent readers, without storing exception text or URLs.
+    print(f"analytics_export_failure {code}")
+    try:
+        table.update_item(Key=key,
+            UpdateExpression="SET exportFailure = :code, nextExportAt = :retry, pendingUntil = :retry",
+            ConditionExpression="nextExportAt = :next AND pendingUntil = :next",
+            ExpressionAttributeValues={":next": deadline, ":code": code, ":retry": retry_at})
+    except Exception:
+        # Never shorten the wait if the reservation update is uncertain.
+        return deadline
+    return retry_at
+
+
+def create_export(table, key, item, now, request):
+    deadline = now + EXPORT_INTERVAL
+    retry_at = deadline
+    try:
+        result = request("export", body={"format": "csv", "start_from_hit_id": 0})
+    except HTTPError as error:
+        code = f"http_{int(error.code)}"
+        # Only a definite rejection with a documented reset can shorten
+        # the reservation. Never replay a possibly accepted POST.
+        if error.code == 429:
+            delay = (error.headers or {}).get("Retry-After", "")
+            if re.fullmatch(r"[0-9]{1,4}", delay):
+                retry_at = min(deadline, int(time.time()) + max(60, int(delay) + 5))
+    except Exception as error:
+        cause = error.reason if isinstance(error, URLError) else error
+        code = "timeout" if isinstance(cause, TimeoutError) else "create"
+    else:
+        export_id = result.get("id") if isinstance(result, dict) else None
+        if type(export_id) is int and 0 < export_id <= 2_147_483_647:
+            return save_export(table, key, deadline, export_id, now)
+        code = "invalid"
+    retry_at = record_failure(table, key, deadline, code, retry_at)
+    raise ExportCooldown(failure_message(code), retry_at, previous_export(item))
+
+
+def save_export(table, key, deadline, export_id, now):
+    snapshot = datetime.fromtimestamp(now, timezone.utc).isoformat()
+    new_item = {"exportId": export_id, "snapshotAt": snapshot}
+    # Start the next hour after acceptance, not before network latency.
+    next_allowed = max(deadline, int(time.time()) + EXPORT_INTERVAL)
+    # The first successful write clears pendingUntil. Repeating the write
+    # cannot overwrite an acknowledged ID or a newer reservation.
+    for attempt in range(2):
+        try:
+            table.update_item(Key=key,
+                UpdateExpression="SET exportId = :id, snapshotAt = :snapshot, nextExportAt = :accepted "
+                                 "REMOVE pendingUntil, exportFailure, previousExport",
+                ConditionExpression="nextExportAt = :next AND pendingUntil = :next",
+                ExpressionAttributeValues={":id": export_id, ":snapshot": snapshot, ":next": deadline,
+                                           ":accepted": next_allowed})
+            return new_item
+        except Exception as error:
+            if getattr(error, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                # A lost acknowledgement or another owner. Use only the winner.
+                return table.get_item(Key=key, ConsistentRead=True)["Item"]
+            if not attempt:
+                time.sleep(0.15)
+    record_failure(table, key, deadline, "save", deadline)
+    # The provider accepted the request. This invocation can still fetch
+    # the CSV even if the cache is temporarily unable to store its ID.
+    return new_item
+
+
 def export_snapshot(site, request):
-    """Share only an export ID/time/reservation across environments, never reports."""
+    """Share only export metadata across environments, never reports."""
     poll_deadline = time.monotonic() + 4
     table = boto3.resource("dynamodb").Table(os.environ.get("GOATCOUNTER_EXPORT_CACHE_TABLE") or os.environ["ADMIN_ANALYTICS_CACHE_TABLE"])
     key = {"cacheKey": f"goatcounter-export:v1:{site}"}
     now = int(time.time())
     item = table.get_item(Key=key, ConsistentRead=True).get("Item", {})
     if int(item.get("nextExportAt", 0)) <= now:
-        previous = item.get("previousExport")
-        if item.get("exportId") and item.get("snapshotAt"):
-            previous = {"exportId": item["exportId"], "snapshotAt": item["snapshotAt"]}
         try:
-            # Reserve quota BEFORE the network call. A timeout/crash cannot cause
-            # another Lambda/date range to start another export in the same hour.
+            # Keep the active ID intact until its replacement is published.
+            # Tie the pending marker to this slot so legacy writers sharing
+            # the same table cannot accidentally revive an old failure.
             table.update_item(Key=key,
-                UpdateExpression="SET nextExportAt = :next, expiresAt = :ttl, previousExport = :prev REMOVE exportId, snapshotAt",
+                UpdateExpression="SET nextExportAt = :next, pendingUntil = :next, expiresAt = :ttl REMOVE exportFailure",
                 ConditionExpression="attribute_not_exists(nextExportAt) OR nextExportAt <= :now",
-                ExpressionAttributeValues={":next": now + EXPORT_INTERVAL, ":now": now, ":ttl": now + 172800,
-                                           ":prev": previous})
+                ExpressionAttributeValues={":next": now + EXPORT_INTERVAL, ":now": now, ":ttl": now + 172800})
         except Exception as error:
             if getattr(error, "response", {}).get("Error", {}).get("Code") != "ConditionalCheckFailedException":
                 raise
             item = table.get_item(Key=key, ConsistentRead=True).get("Item", {})
         else:
-            stage = "create"
-            try:
-                result = request("export", body={"format": "csv", "start_from_hit_id": 0})
-                export_id = result.get("id")
-                if type(export_id) is not int or not 0 < export_id <= 2_147_483_647:
-                    raise ExportUnavailable("GoatCounter returned an invalid export ID.")
-                snapshot = datetime.fromtimestamp(now, timezone.utc).isoformat()
-                stage = "save"
-                table.update_item(Key=key,
-                    UpdateExpression="SET exportId = :id, snapshotAt = :snapshot",
-                    ConditionExpression="nextExportAt = :next",
-                    ExpressionAttributeValues={":id": export_id, ":snapshot": snapshot, ":next": now + EXPORT_INTERVAL})
-                item = {"exportId": export_id, "snapshotAt": snapshot}
-            except Exception as error:
-                reason = "Could not save the export ID." if stage == "save" else "No export ID was received."
-                if isinstance(error, HTTPError):
-                    reason = f"GoatCounter HTTP {int(error.code)}."
-                elif isinstance(error, TimeoutError):
-                    reason = "The export request timed out."
-                elif isinstance(error, ExportUnavailable):
-                    reason = str(error)
-                print(f"analytics_export_failure {stage}: {reason}")
-                raise ExportCooldown(reason, now + EXPORT_INTERVAL, previous) from None
-    # A concurrent request can reserve quota before saving its ID. Don't
-    # keep polling an old reservation after a lost POST response.
-    reserved_at = int(item.get("nextExportAt", 0)) - EXPORT_INTERVAL
-    # Creation is asynchronous. Give a new export a few seconds to finish
-    # before caching a partial report. Only repeat reads, never the POST.
+            item = create_export(table, key, item, now, request)
+
+    # Another request may own this slot. Poll for publication, then for
+    # completion at GoatCounter. Never treat the prior ID as the new one.
+    waiting = False
     for delay in (0, 0.4, 0.8, 1.6):
         if delay:
             if time.monotonic() + delay > poll_deadline:
                 break
             time.sleep(delay)
-            if not item.get("exportId"):
+            if waiting:
                 item = table.get_item(Key=key, ConsistentRead=True).get("Item", {})
-        if not item.get("exportId"):
-            if now - reserved_at > 10:
-                break
+        deadline = int(item.get("nextExportAt", 0))
+        pending = item.get("pendingUntil") == deadline
+        waiting = pending or not item.get("exportId")
+        if waiting:
+            failure = item.get("exportFailure") if pending else None
+            if failure or now - (deadline - EXPORT_INTERVAL) > 10:
+                raise ExportCooldown(failure_message(failure), deadline, previous_export(item))
             continue
         snapshot = read_export(item, request)
         if snapshot is not None:
             return snapshot
-    if not item.get("exportId"):
-        if now - reserved_at <= 10:
-            return None  # The reservation owner may still be saving the ID.
-        raise ExportCooldown("No export ID was received for this hour.", int(item["nextExportAt"]),
-                             item.get("previousExport"))
     return None
 
 
@@ -241,6 +306,7 @@ def report(settings, start, end, request, *, include_traffic=False, environment=
         except ExportCooldown as error:
             retry = datetime.fromtimestamp(error.retry_at, timezone.utc).isoformat()
             result["exportRetryAt"] = retry
+            result["exportIssue"] = str(error)
             result["note"] += f" {error} Next export allowed at {retry}."
             previous = error.previous
             if not previous:

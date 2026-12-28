@@ -308,7 +308,8 @@ class AdminTests(unittest.TestCase):
         now = int(time.time())
         retry = admin.datetime.fromtimestamp(now + 13, admin.timezone.utc).isoformat()
         adapter = Mock(side_effect=[{"metrics": [{"value": 8}]},
-                                    {"exportPending": True, "_cache_seconds": 60, "exportRetryAt": retry},
+                                    {"exportPending": True, "_cache_seconds": 60, "exportRetryAt": retry,
+                                     "exportIssue": "GoatCounter returned HTTP 429 for the export request."},
                                     {"metrics": [{"value": 12}]}])
         with patch.object(admin, "settings", return_value={}), patch.dict(admin.PROVIDERS, goatcounter=adapter), \
                 patch.object(admin.time, "time", return_value=now) as clock:
@@ -319,12 +320,14 @@ class AdminTests(unittest.TestCase):
             stale = json.loads(admin.handler(request, None)["body"])
             self.assertEqual(stale["metrics"], [{"value": 8}])
             self.assertEqual(stale["exportRetryAt"], retry)
+            self.assertIn("HTTP 429", stale["exportIssue"])
             self.assertNotIn("retryAfter", stale)
             self.assertEqual(item["freshUntil"], now + 13)
             clock.return_value = now + 13
             ready = json.loads(admin.handler(request, None)["body"])
             self.assertEqual(ready["metrics"], [{"value": 12}])
             self.assertNotIn("exportRetryAt", ready)
+            self.assertNotIn("exportIssue", ready)
 
     def test_pending_goatcounter_export_short_cache_hint_is_internal_and_admin_only(self):
         adapter = Mock(return_value={"metrics": [{"label": "Distinct visitors (GoatCounter sessions)",
