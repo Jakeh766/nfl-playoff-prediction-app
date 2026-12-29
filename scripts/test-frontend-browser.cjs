@@ -615,7 +615,7 @@ async function checkSeedDragging(page, sport) {
       await visitor.page.goto(`${origin}/leaderboard.html?player=JakeH`, { waitUntil: "networkidle" });
       await visitor.page.locator("#public-bracket-content .public-champion").waitFor();
       assert.equal(await visitor.page.evaluate(() => state.signedIn), signedIn);
-      assert.equal(await visitor.page.locator("#public-bracket-content button").count(), 0);
+      assert.equal(await visitor.page.locator("#public-bracket-content .saved-card-actions button").count(), 0);
       await visitor.context.close();
     }
     const returning = await boot(true, false, { viewport: { width: 390, height: 844 }, colorScheme: "dark" });
@@ -679,10 +679,31 @@ async function checkSeedDragging(page, sport) {
     for (const sport of ["nfl", "nba"]) {
       await owner.page.goto(`${origin}/leaderboard.html?player=JakeH${sport === "nba" ? "&sport=nba" : ""}`, { waitUntil: "networkidle" });
       await owner.page.locator("#public-bracket-content .public-champion").waitFor();
+      const sides = sport === "nba" ? ["West", "East"] : ["AFC", "NFC"];
+      const picks = records.get(sport).picks;
+      const final = owner.page.locator(".public-final");
+      assert.equal(await final.locator("h3").textContent(), sport === "nba" ? "NBA Finals" : "Super Bowl");
+      assert.deepEqual(await final.locator(".team-name").evaluateAll(nodes => nodes.map(n => n.title)),
+        sides.map(side => picks[side].conf));
+      assert.equal(await final.locator(".selected .team-name").getAttribute("title"), picks.superBowl);
+      assert.doesNotMatch(await owner.page.locator(".public-bracket-dialog").innerText(), /public bracket/i);
       const names = owner.page.locator(".public-team-pick .team-name");
       assert.ok(await names.count() > 0);
-      for (const width of [1081, 1440, 390]) {
+      for (const width of [1081, 1440, 1152, 320, 390]) {
         await owner.page.setViewportSize({ width, height: 1000 });
+        const dialog = owner.page.locator(".public-bracket-dialog");
+        assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+        const [left, right] = sides.map(side => owner.page.locator(`#public-${side}`));
+        const center = await final.boundingBox();
+        if (width > 1150) {
+          assert.ok((await left.boundingBox()).x < center.x && center.x < (await right.boundingBox()).x);
+        } else {
+          for (const [i, panel] of [left, right].entries()) {
+            await owner.page.locator(".public-conference-controls button").nth(i).click();
+            assert.ok(await panel.isVisible() && center.y < (await panel.boundingBox()).y);
+            assert.equal(await final.locator(".team-name:visible").count(), 2);
+          }
+        }
         assert.ok(await names.evaluateAll(nodes => nodes.every(node =>
           node.textContent === (node.title.endsWith("Trail Blazers") ? "Trail Blazers" : node.title.split(" ").at(-1))
           && node.scrollWidth <= node.clientWidth)));

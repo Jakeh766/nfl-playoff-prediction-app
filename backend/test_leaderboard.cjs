@@ -20,6 +20,24 @@ test('NBA uses a fixed eight-team bracket and invalidates downstream winners', (
   assert.equal(games().championship[0].teams[1].name, 'two');
 });
 
+test('public NFL bracket connects the bye and reseeded opponent to the first divisional game', () => {
+  const nfl = vm.createContext({ IS_NBA: false });
+  vm.runInContext(require("./frontend-source.cjs")("leaderboard.js"), nfl);
+  const seeds = { AFC: ['one', 'two', 'three', 'four', 'five', 'six', 'seven'] };
+  for (const [second, third, opponent] of [
+    ['two', 'three', 'five'], ['two', 'six', 'six'], ['seven', 'six', 'seven'],
+  ]) {
+    const AFC = { 'wc-2-7': second, 'wc-3-6': third, 'wc-4-5': 'five' };
+    const games = nfl.publicConferenceGames("AFC", { seeds, picks: { AFC } });
+    assert.equal(games.wildCard.length, 4);
+    assert.equal(games.wildCard[0].teams[0].name, 'one');
+    assert.equal(AFC[games.wildCard[1].id], opponent);
+    assert.equal(games.divisional[0].teams[1].name, opponent);
+  }
+  const partial = nfl.publicConferenceGames("AFC", { seeds });
+  assert.equal(partial.divisional[0].teams[1], null);
+});
+
 test('local preview has enough entries to exercise leaderboard scrolling', () => {
   assert.equal(vm.runInContext('LOCAL_PREVIEW_LEADERBOARD_NAMES.length', context), 16);
 });

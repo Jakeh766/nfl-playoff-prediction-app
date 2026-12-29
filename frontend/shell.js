@@ -38,10 +38,7 @@ if (dialogs) {
     ${["home", "leaderboard", "groups"].includes(pageName) ? `
       <dialog class="account-dialog public-bracket-dialog" id="public-bracket-dialog" aria-labelledby="public-bracket-title">
         <div class="dialog-heading">
-          <div>
-            <p class="card-kicker">PUBLIC BRACKET</p>
-            <h2 id="public-bracket-title">Saved bracket.</h2>
-          </div>
+          <h2 id="public-bracket-title">Saved bracket</h2>
           <button class="dialog-close" id="close-public-bracket" type="button" aria-label="Close public bracket">×</button>
         </div>
         <p class="public-bracket-status" id="public-bracket-status" role="status" aria-live="polite"></p>

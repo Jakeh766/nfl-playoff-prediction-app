@@ -771,114 +771,6 @@ select:focus {
   width: 100%;
 }
 
-.public-bracket-dialog {
-  width: min(1180px, calc(100% - 32px));
-  max-height: calc(100vh - 32px);
-  overflow-y: auto;
-}
-
-.public-bracket-status {
-  min-height: 20px;
-  margin: 0 0 20px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.public-bracket-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-}
-
-.public-bracket-conference {
-  min-width: 0;
-  overflow: hidden;
-  background: var(--public-bracket-card);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-}
-
-.public-bracket-rounds {
-  padding: 15px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 9px;
-}
-
-.public-bracket-round {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.public-game-card {
-  box-shadow: none;
-}
-
-.public-team-pick {
-  min-height: 40px;
-  padding: 7px 6px;
-  display: grid;
-  grid-template-columns: 22px 20px minmax(0, 1fr) 12px;
-  gap: 3px;
-  align-items: center;
-  color: var(--text);
-  background: var(--surface);
-}
-
-body .public-team-pick .team-seed {
-  width: 22px;
-  height: 28px;
-}
-
-body .public-team-pick .bracket-team-logo {
-  width: 20px;
-  height: 20px;
-}
-
-.public-team-pick .team-name {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: 1.2;
-}
-
-.public-team-pick + .public-team-pick {
-  border-top: 1px solid var(--divider);
-}
-
-.public-team-pick.selected {
-  color: white;
-  background: var(--ink);
-}
-
-.public-champion {
-  margin-top: 18px;
-  padding: 24px;
-  color: white;
-  background: var(--ink);
-  border-radius: 7px;
-  text-align: center;
-}
-
-.public-champion .card-kicker {
-  color: var(--gold);
-}
-
-.public-champion .champion-logo {
-  width: 56px;
-  height: 56px;
-  margin: 8px auto;
-}
-
-.public-champion strong {
-  display: block;
-  font-family: var(--display);
-  font-size: 24px;
-  text-transform: uppercase;
-}
-
 .account-dialog > form > p:not(.card-kicker):not(.dialog-message) {
   margin-bottom: 22px;
   color: var(--muted);
@@ -3620,10 +3512,6 @@ footer p {
     max-width: 650px;
   }
 
-  .public-bracket-grid {
-    grid-template-columns: 1fr;
-  }
-
   .bracket-shell {
     grid-template-columns: 1fr;
   }
@@ -3756,14 +3644,6 @@ footer p {
 
   .account-dialog {
     padding: 25px;
-  }
-
-  .public-bracket-dialog {
-    padding: 20px;
-  }
-
-  .public-bracket-rounds {
-    grid-template-columns: 1fr;
   }
 
   .account-settings-actions {
@@ -3924,10 +3804,6 @@ footer p {
   }
 
   .rounds {
-    grid-template-columns: 1fr;
-  }
-
-  .public-bracket-rounds {
     grid-template-columns: 1fr;
   }
 
@@ -4334,24 +4210,24 @@ body .super-bowl-card { box-shadow: none; }
 .champion-display:not(.empty) strong { font-size: 26px; color: var(--gold); }
 @media (min-width: 761px) {
   /* Join rounds at their shared edge. NFL opponents are reseeded after Wild Card. */
-  body .rounds, .public-bracket-rounds { gap: 14px; }
-  body .round, body .round.championship, .public-bracket-round {
+  body .rounds { gap: 14px; }
+  body .round, body .round.championship {
     position: relative;
     padding-top: 46px;
     justify-content: center;
   }
-  :is(.round,.public-bracket-round) .round-label {
+  .round .round-label {
     position: absolute;
     inset: 0 0 auto;
   }
-  :is(.round,.public-bracket-round) .game-card {
+  .round .game-card {
     position: relative;
     overflow: visible;
   }
   .game-card > :first-child { border-radius: 7px 7px 0 0; }
   .game-card > :last-child { border-radius: 0 0 7px 7px; }
-  :is(.round,.public-bracket-round) .game-card::after,
-  :is(.round,.public-bracket-round):nth-child(2) .game-card::before {
+  .round .game-card::after,
+  .round:nth-child(2) .game-card::before {
     content: "";
     position: absolute;
     left: 100%;
@@ -4360,13 +4236,12 @@ body .super-bowl-card { box-shadow: none; }
     border-top: 1px solid var(--field-border);
     pointer-events: none;
   }
-  :is(.round,.public-bracket-round):last-child .game-card::after,
-  :is(.round,.public-bracket-round):nth-child(2) .game-card::before { left: -8px; }
+  .round:last-child .game-card::after,
+  .round:nth-child(2) .game-card::before { left: -8px; }
   /* Rail ends meet the center of the first and last matchups. */
   .round { --card-half: 59px; --match-gap: 16px; }
-  .public-bracket-round { --card-half: 43px; --match-gap: 10px; }
-  :is(.round,.public-bracket-round):nth-child(2)::before,
-  :is(.round,.public-bracket-round):nth-child(2)::after {
+  .round:nth-child(2)::before,
+  .round:nth-child(2)::after {
     content: "";
     position: absolute;
     top: calc(50% + 23px - var(--card-half) - var(--match-gap) / 2);
@@ -4375,9 +4250,9 @@ body .super-bowl-card { box-shadow: none; }
     background: var(--field-border);
     pointer-events: none;
   }
-  :is(.round,.public-bracket-round):nth-child(2)::before { left: -7px; }
-  :is(.round,.public-bracket-round):nth-child(2)::after { right: -7px; }
-  :is(.round,.public-bracket-round):nth-child(2)::before {
+  .round:nth-child(2)::before { left: -7px; }
+  .round:nth-child(2)::after { right: -7px; }
+  .round:nth-child(2)::before {
     top: calc(46px + var(--card-half));
     bottom: var(--card-half);
   }
@@ -4531,4 +4406,337 @@ body .super-bowl-card { box-shadow: none; }
   .forecast-table .score-detail-stats { gap: 10px; }
   .forecast-table .score-detail-stats strong { display: block; margin: 0; }
   .forecast-table .score-detail-stats span { text-align: center; }
+}
+
+/* Read-only brackets on home, leaderboard and group pages. */
+.public-bracket-dialog {
+  width: min(1400px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 20px;
+  overflow-y: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.public-bracket-dialog h2 {
+  margin: 0;
+  line-height: 1.2;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.public-bracket-status {
+  margin: 4px 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.public-bracket-grid {
+  display: grid;
+  grid-template-columns: 1fr 14% 1fr;
+  gap: 3px;
+}
+
+.public-bracket-conference {
+  min-width: 0;
+  background: var(--public-bracket-card);
+  border-radius: 8px;
+}
+
+.public-bracket-grid .bracket-conference-label {
+  height: 54px;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.public-conference-controls, .final-conference {
+  display: none;
+}
+
+.public-bracket-rounds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 0 12px 14px;
+}
+
+.public-bracket-round {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  position: relative;
+}
+
+.public-bracket-round .round-label {
+  direction: ltr;
+  color: var(--muted);
+  font: 500 14px var(--display);
+  letter-spacing: 0;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.public-bracket-round:last-child .round-label { color: var(--warning-text); }
+.public-bracket-round:last-child .public-game-card { border-color: #cf962f; }
+
+.public-game-card, .public-final-game {
+  position: relative;
+  border: 1px solid var(--nba-seed-border);
+  border-radius: 7px;
+}
+
+.public-team-pick, .public-bye {
+  direction: ltr;
+  height: 38px;
+  padding: 0 5px;
+  display: grid;
+  grid-template-columns: 18px 22px minmax(0, 1fr) auto;
+  gap: 3px;
+  align-items: center;
+  color: var(--text);
+  background: var(--surface);
+  border-radius: 6px 6px 0 0;
+}
+
+.public-bye {
+  display: flex;
+  padding-left: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.public-team-pick:last-child {
+  border-radius: 0 0 6px 6px;
+  border-top: 1px solid var(--line);
+}
+
+.public-team-pick.selected {
+  color: white;
+  background: var(--ink);
+}
+
+.public-team-pick .team-seed {
+  width: 18px;
+  height: 24px;
+  font-size: 13px;
+  border-radius: 4px;
+}
+
+.public-team-pick .bracket-team-logo, .public-champion .champion-logo {
+  filter: drop-shadow(0 0 1px #ffffffae);
+}
+
+.public-team-pick .team-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.public-team-pick .pick-check:empty { display: none; }
+
+.public-final {
+  background: var(--ink);
+  color: white;
+  text-align: center;
+  border-radius: 8px;
+  padding: 0 10px;
+  display: grid;
+  grid-template-rows: 248px auto 1fr;
+  min-width: 0;
+}
+
+.public-final h3 {
+  align-self: end;
+  margin: 0 0 48px;
+  font: 600 24px var(--display);
+  text-transform: uppercase;
+}
+
+.public-final h3::before {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 10px;
+  background: var(--gold);
+  mask: url("/assets/predict-playoffs-mark.svg") center / contain no-repeat;
+}
+
+.public-final-game {
+  text-align: left;
+  border: 2px solid var(--gold);
+}
+.public-final-game .selected .team-seed { background: var(--gold); }
+.public-final-game .pick-check { color: var(--gold); }
+
+.public-champion {
+  margin-top: 18px;
+  color: #bfcee0;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.public-champion .champion-logo { margin: 5px auto; }
+.public-champion strong {
+  display: block;
+  color: var(--gold);
+  font: 600 clamp(18px, 1.6vw, 24px)/1.15 var(--display);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 681px) {
+  /* Four evenly spaced first-round slots feed two semifinals and one final. */
+  .public-bracket-round { height: 376px; margin-top: 46px; }
+  .public-bracket-round .round-label {
+    position: absolute;
+    inset: -46px 0 auto;
+    padding-top: 15px;
+  }
+  .public-game-card::after, .public-bracket-round:not(:first-child) .public-game-card::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 9px;
+    border-top: 1px solid var(--field-border);
+    inset-inline-start: 100%;
+  }
+  .public-bracket-round:not(:first-child) .public-game-card::before {
+    inset-inline-start: -9px;
+  }
+  .public-bracket-round:last-child .public-game-card::after { display: none; }
+  .public-bracket-round:nth-child(2)::before,
+  .public-bracket-round:nth-child(2)::after {
+    content: "";
+    position: absolute;
+    width: 1px;
+    inset-block: 25%;
+    inset-inline-end: -8px;
+    background: var(--field-border);
+  }
+  .public-bracket-round:nth-child(2)::before {
+    inset-block: 12.5%;
+    inset-inline-start: -8px;
+    background: linear-gradient(var(--field-border) 33.33%, transparent 33.33% 66.66%, var(--field-border) 66.66%);
+  }
+}
+
+@media (min-width: 1151px) {
+  .public-final { grid-area: 1 / 2; }
+  .public-bracket-conference:last-child .public-bracket-rounds { direction: rtl; }
+  .public-bracket-round:last-child .public-game-card::after {
+    display: block;
+    width: 26px;
+    border-color: #cf962f;
+    z-index: 1;
+  }
+}
+
+@media (max-width: 1320px) {
+  .public-team-pick {
+    grid-template-columns: 16px 18px minmax(0, 1fr) auto;
+    gap: 2px;
+    padding-inline: 4px;
+  }
+  .public-team-pick .team-seed { width: 16px; }
+  .public-team-pick .bracket-team-logo { width: 18px; height: 18px; }
+  .public-team-pick .team-name { font-size: 13px; }
+}
+
+@media (max-width: 1150px) {
+  .public-bracket-dialog { width: min(800px, calc(100% - 20px)); padding: 14px; }
+  .public-bracket-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .public-final { display: block; padding: 12px 10px 0; }
+  .public-final h3 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 20px;
+  }
+  .public-final h3::before { width: 30px; height: 30px; margin: 0; }
+  .public-final-game {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    border: 0;
+    margin: 12px auto;
+    max-width: 420px;
+    color: #bfcee0;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .public-final-game::before { content: "VS"; grid-area: 1 / 2; }
+  .public-final-game .public-team-pick {
+    grid-template-columns: 1fr auto auto 1fr;
+    height: auto;
+    justify-items: center;
+    gap: 4px;
+    border: 0;
+    background: transparent;
+    color: white;
+  }
+  .final-conference { display: block; grid-column: 2; }
+  .public-final-game .public-team-pick .team-seed, .final-conference {
+    width: auto;
+    height: auto;
+    background: none;
+    border: 0;
+    color: #bfcee0;
+    font: 700 11px var(--body);
+    text-transform: uppercase;
+  }
+  .public-final-game .team-seed { display: block; }
+  .public-final-game .team-seed::before { content: "· #"; }
+  .public-final-game .bracket-team-logo, .public-final-game .bracket-logo-placeholder {
+    grid-column: 1 / -1;
+    width: 56px;
+    height: 56px;
+    max-width: none;
+    max-height: none;
+  }
+  .public-final-game .team-name { grid-column: 1 / -1; font-size: 18px; }
+  .public-final-game .selected .team-name { color: var(--gold); }
+  .public-final-game .pick-check, .public-champion .champion-logo { display: none; }
+  .public-champion {
+    padding: 10px;
+    border-top: 1px solid #40536a;
+    font-size: 14px;
+    letter-spacing: normal;
+    text-transform: none;
+    margin: 0;
+  }
+  .public-champion strong { display: inline; margin-left: 8px; font: inherit; }
+  .public-conference-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .public-conference-controls .bracket-conference-label { height: 46px; border-radius: 6px; }
+  .public-conference-controls [aria-pressed="false"] { background: var(--surface-muted); color: var(--muted); }
+  .public-bracket-conference:not(.active), .public-bracket-conference .bracket-conference-label { display: none; }
+}
+
+@media (max-width: 680px) {
+  .public-bracket-dialog h2 { font-size: 24px; }
+  .public-bracket-status { font-size: 12px; margin-bottom: 12px; }
+  .public-bracket-rounds { display: flex; flex-direction: column-reverse; padding: 0 8px 10px; gap: 0; }
+  .public-bracket-round { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .public-bracket-round .round-label { grid-column: 1 / -1; padding: 10px 0 0; min-height: 0; }
+  .public-bracket-round:last-child { grid-template-columns: minmax(0, 220px); }
+  .public-game-card > * { height: 34px; }
+  .public-game-card .team-name { font-size: 12px; }
+}
+
+@media (max-width: 360px) {
+  .public-bracket-dialog { padding: 10px; }
+  .public-bracket-rounds { padding-inline: 4px; }
+  .public-game-card .public-team-pick { padding-inline: 2px; gap: 1px; }
+  .public-game-card .team-name { font-size: 11px; }
+  .public-final-game .team-name { font-size: 16px; }
 }

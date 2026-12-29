@@ -19,15 +19,23 @@ function createPublicTeamPick(team, selected) {
 
   const check = document.createElement("span");
   check.className = "pick-check";
-  check.textContent = team?.name === selected ? "✓" : "";
+  check.textContent = team && team.name === selected ? "✓" : "";
+  if (check.textContent) check.setAttribute("aria-label", "Picked to win");
   row.append(seed, logo, name, check);
   return row;
 }
 
 function createPublicGameCard(conference, game, bracket) {
   const card = document.createElement("article");
-  card.className = "game-card public-game-card";
+  card.className = "public-game-card";
   card.setAttribute("aria-label", game.title);
+  if (game.bye) {
+    const label = document.createElement("div");
+    label.className = "public-bye";
+    label.textContent = game.title;
+    card.append(label, createPublicTeamPick(game.teams[0], game.teams[0]?.name));
+    return card;
+  }
   const selected = bracket.picks?.[conference]?.[game.id] || "";
   teamsInBracketDisplayOrder(game.teams).forEach((team) => {
     card.appendChild(createPublicTeamPick(team, selected));
@@ -35,32 +43,52 @@ function createPublicGameCard(conference, game, bracket) {
   return card;
 }
 
-function createPublicConferenceBracket(conference, bracket) {
-  const section = document.createElement("section");
-  section.className = "public-bracket-conference";
+function publicConferenceGames(conference, bracket) {
+  const games = buildConferenceGames(bracket.seeds, bracket.picks, conference);
+  if (IS_NBA) return games;
 
-  const heading = document.createElement("div");
+  // Reseeding can move any Wild Card winner opposite the first seed.
+  const bye = games.divisional[0].teams[0];
+  const opponent = games.divisional[0].teams[1];
+  const picks = bracket.picks?.[conference];
+  if (opponent) {
+    const index = games.wildCard.findIndex(game => picks?.[game.id] === opponent.name);
+    if (index > 0) games.wildCard.unshift(...games.wildCard.splice(index, 1));
+  }
+  games.wildCard.unshift({ bye: true, title: "First-round bye", teams: [bye] });
+  return games;
+}
+
+function publicConferenceLabel(conference, tag) {
+  const heading = document.createElement(tag);
   heading.className = `bracket-conference-label ${conference.toLowerCase()}-label`;
   const logo = document.createElement("img");
   logo.className = "bracket-conference-logo";
   logo.src = IS_NBA
     ? NBA_CONFERENCE_LOGOS[conference]
     : `https://a.espncdn.com/i/teamlogos/nfl/500/${conference.toLowerCase()}.png`;
-  logo.alt = `${conference} logo`;
+  logo.alt = "";
   logo.width = 64;
   logo.height = 64;
   logo.decoding = "async";
   const label = document.createElement("span");
   label.textContent = conference;
   heading.append(logo, label);
+  return heading;
+}
 
+function createPublicConferenceBracket(conference, bracket) {
+  const section = document.createElement("section");
+  section.className = "public-bracket-conference";
+  section.id = `public-${conference}`;
+  section.setAttribute("aria-label", conference);
   const rounds = document.createElement("div");
   rounds.className = "public-bracket-rounds";
-  const games = buildConferenceGames(bracket.seeds, bracket.picks, conference);
+  const games = publicConferenceGames(conference, bracket);
   [
     { key: "wildCard", label: IS_NBA ? "First Round" : "Wild Card" },
-    { key: "divisional", label: IS_NBA ? "Conference Semifinals" : "Divisional" },
-    { key: "championship", label: `${conference} Champion` },
+    { key: "divisional", label: IS_NBA ? "Semifinals" : "Divisional" },
+    { key: "championship", label: games.championship[0].title },
   ].forEach(({ key, label: roundLabel }) => {
     const round = document.createElement("div");
     round.className = "public-bracket-round";
@@ -74,8 +102,65 @@ function createPublicConferenceBracket(conference, bracket) {
     rounds.appendChild(round);
   });
 
-  section.append(heading, rounds);
+  section.append(publicConferenceLabel(conference, "div"), rounds);
   return section;
+}
+
+function createPublicFinal(bracket) {
+  const final = document.createElement("section");
+  final.className = "public-final";
+  const title = document.createElement("h3");
+  title.textContent = FINAL_NAME;
+  const matchup = document.createElement("div");
+  matchup.className = "public-final-game";
+  const winner = bracket.picks?.superBowl;
+  for (const conference of CONFERENCES) {
+    const name = bracket.picks?.[conference]?.conf;
+    const seed = (bracket.seeds?.[conference] || []).indexOf(name) + 1;
+    const pick = createPublicTeamPick(name ? { name, seed } : null, winner);
+    const label = document.createElement("span");
+    label.className = "final-conference";
+    label.textContent = conference;
+    pick.prepend(label);
+    matchup.appendChild(pick);
+  }
+  const champion = document.createElement("div");
+  champion.className = "public-champion";
+  const kicker = document.createElement("span");
+  kicker.textContent = "Champion pick";
+  champion.appendChild(kicker);
+  if (winner) champion.appendChild(createTeamLogo(winner, "champion-logo"));
+  const name = document.createElement("strong");
+  name.textContent = winner ? getTeamNickname(winner) : "TBD";
+  champion.appendChild(name);
+  final.append(title, matchup, champion);
+  return final;
+}
+
+function createPublicBracketGrid(bracket) {
+  const grid = document.createElement("div");
+  grid.className = "public-bracket-grid";
+  const controls = document.createElement("div");
+  controls.className = "public-conference-controls";
+  controls.setAttribute("role", "group");
+  controls.setAttribute("aria-label", "Conference");
+  const panels = CONFERENCES.map(c => createPublicConferenceBracket(c, bracket));
+  const buttons = CONFERENCES.map(c => publicConferenceLabel(c, "button"));
+  function selectConference(index) {
+    panels.forEach((panel, i) => {
+      panel.classList.toggle("active", index === i);
+      buttons[i].setAttribute("aria-pressed", String(index === i));
+    });
+  }
+  buttons.forEach((button, index) => {
+    button.type = "button";
+    button.setAttribute("aria-controls", panels[index].id);
+    button.addEventListener("click", () => selectConference(index));
+  });
+  selectConference(0);
+  controls.append(...buttons);
+  grid.append(createPublicFinal(bracket), controls, ...panels);
+  return grid;
 }
 
 function renderPublicBracket(bracket, scoringMode = "classic") {
@@ -93,27 +178,7 @@ function renderPublicBracket(bracket, scoringMode = "classic") {
     ? `${scoreLabel}: ${formatLeaderboardScore(score.total, 2)} points${savedAt}`
     : `${scoreLabel}: ${formatLeaderboardScore(score.total)} / ${CLASSIC_MAXIMUM}${savedAt}`;
 
-  const conferences = document.createElement("div");
-  conferences.className = "public-bracket-grid";
-  conferences.append(
-    createPublicConferenceBracket(CONFERENCES[0], bracket),
-    createPublicConferenceBracket(CONFERENCES[1], bracket),
-  );
-
-  const champion = document.createElement("section");
-  champion.className = "public-champion";
-  const kicker = document.createElement("p");
-  kicker.className = "card-kicker";
-  kicker.textContent = `${FINAL_NAME.toUpperCase()} CHAMPION`;
-  const championName = bracket.picks?.superBowl || "No champion selected";
-  champion.appendChild(kicker);
-  if (bracket.picks?.superBowl) {
-    champion.appendChild(createTeamLogo(championName, "champion-logo"));
-  }
-  const name = document.createElement("strong");
-  name.textContent = championName;
-  champion.appendChild(name);
-  elements.publicBracketContent.append(conferences, champion);
+  elements.publicBracketContent.appendChild(createPublicBracketGrid(bracket));
   const actions = document.createElement("div");
   actions.className = "saved-card-actions";
   actions.dataset.owner = bracket.leaderboardName || "";
@@ -142,7 +207,7 @@ function updatePublicBracketSharing() {
 async function openPublicBracket(entry) {
   const requestId = ++publicBracketRequest;
   const scoringMode = entry.scoringMode || state.leaderboardScoringMode || "classic";
-  elements.publicBracketTitle.textContent = `${entry.leaderboardName}'s bracket.`;
+  elements.publicBracketTitle.textContent = `${entry.leaderboardName}’s bracket`;
   elements.publicBracketStatus.textContent = "Loading saved bracket…";
   elements.publicBracketContent.innerHTML = "";
   elements.publicBracketDialog.showModal();
