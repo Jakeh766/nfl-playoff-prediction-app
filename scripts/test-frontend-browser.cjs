@@ -209,8 +209,10 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, name);
       await page.screenshot({ path: path.join(output, `site-${name}-mobile.png`), animations: "disabled" });
       if (name === "groups") {
-        await page.locator(".group-add summary").click();
-        await page.locator("#join-group").click();
+        assert.equal(await page.locator(".group-add summary").isVisible(), false);
+        await page.locator("#first-create-group").click();
+        await page.locator("#cancel-group").click();
+        await page.locator("#first-join-group").click();
         await page.locator("#cancel-group").click();
       }
       await page.emulateMedia({ colorScheme: "light" });
@@ -240,7 +242,7 @@ async function checkSeedDragging(page, sport) {
     await guest.page.getByRole("option").first().click();
     const division = await guest.page.evaluate(() => state.divisionWinners.AFC.North);
     assert.ok(division);
-    assert.equal(await guest.page.locator("#draft-status").textContent(), "Draft saved in this tab");
+    assert.equal(await guest.page.locator("#draft-status").textContent(), "Draft saved");
     for (const i of [1, 2, 3]) {
       await guest.page.locator("#afc-seeds .division-combobox").nth(i).click();
       await guest.page.getByRole("option").first().click();
@@ -361,7 +363,7 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await page.evaluate(() => state.seeds[CONFERENCES[0]][0]), original.seeds[1]);
       await page.locator("#undo-pick").click();
       assert.deepEqual(await page.evaluate(() => state.picks), original.picks);
-      assert.equal(await page.locator("#draft-status").textContent(), "Draft saved on this device");
+      assert.equal(await page.locator("#draft-status").textContent(), "Draft saved");
       const draft = await page.evaluate(() => editablePrediction());
       await page.reload({ waitUntil: "networkidle" });
       assert.equal(await page.locator(".seed-row.has-team").count(), 0);
@@ -377,7 +379,7 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await page.locator("#saved-section, .saved-card").count(), 0);
       assert.equal(await page.locator("#save-state").textContent(), "Not saved yet");
       assert.equal(await page.locator("#share-bracket").isDisabled(), true);
-      assert.equal(await page.locator("#save-prediction").textContent(), "Save prediction");
+      assert.equal(await page.locator("#save-prediction").textContent(), "Save bracket");
       await page.locator("#save-prediction").click();
       await page.waitForFunction(() => document.querySelector("#share-bracket").disabled === false);
       assert.equal(await page.locator("#toast").textContent(), "Prediction saved");
@@ -635,9 +637,13 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await home.locator("#home-memberships span").textContent(), "#1 of 1");
       assert.equal(await home.locator("#home-action").textContent(), "View my bracket");
       assert.equal(await home.locator("#leaderboard-body tr:first-child > *").count(), 3);
+      assert.equal(await home.locator("#home-rank").textContent(), "#1");
+      assert.equal(await home.locator("#home-points").textContent(), "172");
+      assert.equal(await home.locator("#home-projected").textContent(), "217.3");
+      assert.equal(await home.locator(".home-hero .play-guide").isVisible(), false);
       await home.screenshot({ path: path.join(output, `site-returning-${sport}.png`) });
       await home.locator("#home-action").click();
-      await home.locator("#review-summary").waitFor();
+      await home.locator("#champion-display:not(.empty)").waitFor();
       assert.equal(await home.evaluate(() => state.picks.superBowl), records.get(sport).picks.superBowl);
       await home.goto(start, { waitUntil: "networkidle" });
       await home.locator("#home-memberships a").click();

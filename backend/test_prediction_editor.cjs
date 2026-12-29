@@ -310,7 +310,7 @@ test("first-save state and saved timestamps use persisted metadata and locale da
   state.savedPrediction = null;
   sandbox.updateSaveState();
   assert.equal(time.textContent, "Not saved yet");
-  assert.equal(elements.savePrediction.textContent, "Save prediction");
+  assert.equal(elements.savePrediction.textContent, "Save bracket");
   assert.equal(share.disabled, true);
   state.savedPrediction = record;
   sandbox.updateSaveState();

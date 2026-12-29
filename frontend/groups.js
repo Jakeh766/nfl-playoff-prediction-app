@@ -135,6 +135,8 @@ function showGroupsDirectory(updateUrl = true) {
 
 function initializeGroupsPage() {
   if (PAGE !== "groups") return;
+  document.getElementById("first-create-group").addEventListener("click", () => openGroupAction("create"));
+  document.getElementById("first-join-group").addEventListener("click", () => openGroupAction("join"));
   const add = document.querySelector(".group-add");
   if (add) {
     document.addEventListener("click", event => {
@@ -227,7 +229,6 @@ function renderGroups() {
   elements.emptyGroupLeaderboard.classList.add("hidden");
   if (activeGroup) {
     elements.activeGroupName.textContent = activeGroup.groupName;
-    document.getElementById("active-group-meta").textContent = groupMetadata(activeGroup);
     document.getElementById("group-settings-name").textContent = activeGroup.groupName;
     document.getElementById("group-new-name").value = activeGroup.groupName;
     renderGroupHub();
@@ -301,10 +302,11 @@ function renderGroupHub() {
   const members = board?.members || [];
   const commissioner = members.find(member => member.isCommissioner);
   const season = board?.season;
-  const seasonLabel = season ? (IS_NBA ? `${Number(season) - 1}–${String(season).slice(-2)}` : String(season)) : "Current";
-  document.getElementById("group-season-label").textContent = `${SPORT.toUpperCase()} · ${seasonLabel} season`;
-  document.getElementById("group-header-member-count").textContent = board ? String(members.length) : "Loading…";
-  document.getElementById("group-header-commissioner").textContent = commissioner
+  const seasonLabel = IS_NBA && season ? `${Number(season) - 1}–${String(season).slice(-2)}` : season;
+  const mode = board?.scoringOption || (group && groupScoringOption(group));
+  document.getElementById("active-group-meta").textContent =
+    [SPORT.toUpperCase(), seasonLabel, mode === "vegas" ? "Upset Edge" : "Classic"].filter(Boolean).join(" · ");
+  document.getElementById("group-commissioner-name").textContent = commissioner
     ? `${commissioner.displayName}${commissioner.isCurrentUser ? " (You)" : ""}`
     : (group?.isCommissioner ?? group?.isCreator) ? "You" : board ? "Commissioner unavailable" : "Loading…";
   renderGroupCommissioner();
@@ -491,7 +493,6 @@ async function loadGroupLeaderboard(groupId = state.activeGroupId) {
     if (!state.signedIn || state.activeGroupId !== groupId || request !== groupDetailRequest) return;
     state.groupLeaderboard = null;
     renderGroupHub();
-    document.getElementById("group-header-member-count").textContent = "Unavailable";
     elements.groupLeaderboardBody.innerHTML = "";
     elements.groupLeaderboardTableShell.classList.add("hidden");
     elements.emptyGroupLeaderboard.classList.add("hidden");
@@ -675,8 +676,7 @@ async function refreshGroups(preferredGroupId = new URLSearchParams(window.locat
       const view = params.get("group") === state.activeGroupId ? params.get("view") || "standings" : "standings";
       window.history.replaceState({}, "", groupPageUrl(state.activeGroupId, view));
     }
-    elements.emptyGroups.textContent =
-      "Use + to create or join your first group.";
+    elements.emptyGroups.textContent = "";
     elements.emptyGroups.title = "";
     renderGroups();
     if (preferredGroupId && !state.activeGroupId) status.textContent = "This group is no longer available to your account. Choose another group below.";

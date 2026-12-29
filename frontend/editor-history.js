@@ -77,7 +77,7 @@ function persistEditorDraft() {
       savedAt: state.savedPrediction?.savedAt ?? null, draft: editablePrediction(),
     }));
     draftStored = true;
-    draftStatus = state.signedIn ? "Draft saved on this device" : "Draft saved in this tab";
+    draftStatus = "Draft saved";
   } catch {
     draftStored = false;
     draftStatus = "Draft unavailable. Keep this tab open.";
@@ -145,6 +145,9 @@ function updateEditorTools(dirty) {
     ? "Picking again replaces your draft."
     : "You have a saved bracket.";
   elements.draftStatus.textContent = state.predictionsLocked ? "" : draftStatus;
+  elements.draftStatus.title = draftStatus === "Draft saved"
+    ? state.signedIn ? "Saved on this device" : "Saved in this tab"
+    : "";
   elements.undoPick.hidden = state.predictionsLocked || !editorHistory.length;
   const undoLabel = editorHistory.length ? `Undo ${editorHistory.at(-1).action}` : "Undo";
   elements.undoPick.title = undoLabel;

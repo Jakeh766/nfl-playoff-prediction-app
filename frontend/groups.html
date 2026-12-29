@@ -68,6 +68,10 @@
         <p id="groups-status" class="input-hint" role="status" aria-live="polite">Sign in to see your groups.</p>
         <div id="groups-directory">
           <div class="group-directory" id="group-cards" aria-label="Your groups" data-no-sport-copy></div>
+          <div class="first-group-actions">
+            <button id="first-create-group" class="button button-primary" type="button">Create group</button>
+            <button id="first-join-group" class="button button-secondary" type="button">Join group</button>
+          </div>
           <p class="empty-groups" id="empty-groups">Sign in to see your groups, or create or join a group to get started.</p>
         </div>
         <section class="group-detail hidden" id="group-leaderboard" aria-labelledby="active-group-name">
@@ -82,18 +86,14 @@
                 </button>
               </div>
             </div>
-            <dl class="group-hub-facts">
-              <div class="group-season-fact"><dt id="group-season-label">Current season</dt><dd id="group-leaderboard-status" role="status" aria-live="polite">Loading competition…</dd></div>
-              <div><dt>Members</dt><dd id="group-header-member-count">Loading…</dd></div>
-              <div><dt>Commissioner</dt><dd id="group-header-commissioner">Loading…</dd></div>
-            </dl>
+            <p id="group-leaderboard-status" role="status" aria-live="polite">Loading competition…</p>
           </header>
           <div class="group-detail-tabs" role="tablist" aria-label="Group details">
             <button class="group-detail-tab active" id="group-tab-standings" role="tab" type="button" aria-selected="true" aria-controls="group-panel-standings" data-group-view="standings">Standings</button>
             <button class="group-detail-tab" id="group-tab-history" role="tab" type="button" aria-selected="false" tabindex="-1" aria-controls="group-panel-history" data-group-view="history">History</button>
           </div>
           <div id="group-panel-standings" role="tabpanel" aria-labelledby="group-tab-standings" tabindex="0">
-            <div class="group-panel-heading"><div><p id="group-standings-summary">Your group’s race to the title.</p></div><p class="group-personal-rank" id="group-personal-rank"></p></div>
+            <div class="group-panel-heading"><div><p id="group-standings-summary"></p></div><p class="group-personal-rank" id="group-personal-rank"></p></div>
             <div class="leaderboard-table-shell hidden" id="group-leaderboard-table-shell" role="region" aria-label="Group leaderboard table" tabindex="0">
               <table class="leaderboard-table forecast-table">
                 <thead><tr>
@@ -125,6 +125,7 @@
           </div>
           <div id="group-settings-panel" class="group-settings-panel" popover role="dialog" aria-labelledby="group-settings-heading" tabindex="-1">
             <div class="group-panel-heading"><h2 id="group-settings-heading">Group settings</h2><button class="text-link" id="close-group-settings" type="button" aria-label="Close group settings">Close</button></div>
+            <p class="group-commissioner-label">Commissioner · <strong id="group-commissioner-name" data-no-sport-copy></strong></p>
             <div class="group-settings-actions">
               <section class="group-setting-section group-competition-section hidden" data-commissioner-only aria-labelledby="group-competition-heading">
                 <h3 id="group-competition-heading">Group</h3>

@@ -688,7 +688,7 @@ function updateSaveState() {
     time.textContent = saved && !state.predictionsLocked ? "Unsaved changes" : "Not saved yet";
   }
   elements.savePrediction.textContent = state.predictionSaving ? "Saving…"
-    : saved ? "Save changes" : "Save prediction";
+    : saved ? "Save changes" : "Save bracket";
   elements.savePrediction.disabled = state.predictionsLocked || state.predictionSaving ||
     state.predictionDeleting || state.predictionLoading || state.predictionLoadFailed || clean;
   elements.savePrediction.setAttribute("aria-busy", String(state.predictionSaving));
@@ -713,7 +713,7 @@ function showField() {
 function reviewPicks() {
   elements.fieldStep.hidden = true;
   updatePickSteps();
-  elements.reviewSummary.closest(".final-actions").scrollIntoView({ block: "end" });
+  elements.reviewStep.scrollIntoView({ block: "end" });
   const target = elements.savePrediction.disabled
     ? elements.bracketShareSlot.querySelector("button:enabled") : elements.savePrediction;
   target?.focus({ preventScroll: true });
@@ -751,9 +751,6 @@ function updatePickSteps() {
   elements.editSeeds.textContent = locked ? "View teams" : "Edit teams";
   elements.buildBracket.textContent = state.bracketBuilt ? "Back to bracket" : "Build bracket";
   elements.buildBracket.disabled = locked || !fieldReady;
-  elements.reviewSummary.textContent = complete
-    ? `${getTeamNickname(state.picks[CONFERENCES[0]].conf)} vs ${getTeamNickname(state.picks[CONFERENCES[1]].conf)} · ${getTeamNickname(state.picks.superBowl)} win`
-    : "";
   elements.savePrediction.hidden = !complete;
   pickProgress.disabled = locked;
   if (editing) {

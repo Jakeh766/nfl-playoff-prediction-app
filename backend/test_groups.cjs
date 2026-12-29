@@ -403,7 +403,7 @@ test('group standings contain saved predictions only and never append commission
   assert.equal(rows.length, 1);
   assert.equal(rows[0].children[1].children[0].children[0].textContent, 'Alice');
   assert.equal(node('#group-member-list').children.length, 2);
-  assert.equal(node('#group-header-commissioner').textContent, 'Alice (You)');
+  assert.equal(node('#group-commissioner-name').textContent, 'Alice (You)');
   assert.equal(context.state.groupLeaderboard.entries[0].isCommissioner, true);
   context.state.groupLeaderboard.entries = [{ leaderboardName: 'Bob', hasPrediction: false, total: null }];
   context.renderGroupLeaderboard();
@@ -436,10 +436,9 @@ test('group hub shows sport-scoped season, commissioner, complete member count a
   context.state.groupLeaderboard = { ...board(), season: 2026 };
   context.state.groupLeaderboard.members[0].isCommissioner = true;
   context.renderGroups();
-  assert.equal(node('#active-group-meta').textContent, 'NFL + NBA · Classic');
-  assert.equal(node('#group-header-member-count').textContent, '2');
-  assert.equal(node('#group-header-commissioner').textContent, 'Alice (You)');
-  assert.equal(node('#group-season-label').textContent, 'NFL · 2026 season');
+  assert.doesNotMatch(read('groups.html'), /group-header-member-count/);
+  assert.equal(node('#group-commissioner-name').textContent, 'Alice (You)');
+  assert.equal(node('#active-group-meta').textContent, 'NFL · 2026 · Classic');
   assert.equal(node('#group-standings-summary').textContent, '1 of 2 brackets saved');
   assert.equal(node('#group-personal-rank').textContent, 'Your rank #1');
   assert.equal(node('#commissioner-section').classes.has('hidden'), false);
@@ -448,8 +447,8 @@ test('group hub shows sport-scoped season, commissioner, complete member count a
   context.state.groupLeaderboard.members[0].isCurrentUser = false;
   context.state.groups[0].isCommissioner = false;
   context.renderGroups();
-  assert.equal(node('#group-season-label').textContent, 'NBA · 2026–27 season');
-  assert.equal(node('#group-header-commissioner').textContent, 'Alice');
+  assert.equal(node('#active-group-meta').textContent, 'NBA · 2026–27 · Classic');
+  assert.equal(node('#group-commissioner-name').textContent, 'Alice');
   assert.equal(node('#group-personal-rank').textContent, '');
   assert.equal(node('#commissioner-section').classes.has('hidden'), true);
 });
@@ -458,11 +457,11 @@ test('header loading and detail failures do not invent zero counts or stale pers
   const { context, node } = boot();
   context.state.groupLeaderboard = null;
   context.renderGroupHub();
-  assert.equal(node('#group-header-member-count').textContent, 'Loading…');
+  assert.equal(node('#group-standings-summary').textContent, '');
   assert.equal(node('#group-personal-rank').textContent, '');
   context.apiRequest = async () => { throw new Error('Unavailable'); };
   await context.realLoadGroupLeaderboard('g');
-  assert.equal(node('#group-header-member-count').textContent, 'Unavailable');
+  assert.equal(node('#group-standings-summary').textContent, '');
   assert.match(node('#status').textContent, /could not be loaded/);
   assert.match(node('#group-members-status').textContent, /could not be loaded/);
 });
@@ -927,7 +926,7 @@ test('commissioner transfers separately, stays in group and loses management con
   const { context, node } = boot();
   context.renderGroups();
   assert.equal(node('#leave-group').classes.has('hidden'), true);
-  assert.equal(node('#group-header-commissioner').textContent, 'Alice (You)');
+  assert.equal(node('#group-commissioner-name').textContent, 'Alice (You)');
   node('#group-new-commissioner').value = 'b';
   let finish;
   context.apiRequest = (...args) => { context.requests.push(args); return new Promise(resolve => { finish = resolve; }); };

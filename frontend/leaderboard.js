@@ -1,8 +1,18 @@
-function updateHomeAction() {
+function updateHomeAction(entries) {
   if (PAGE !== "home") return;
   const action = document.getElementById("home-action");
-  const saved = state.signedIn && state.leaderboardName && state.leaderboard?.entries?.some(
+  const ranked = entries || rankLeaderboardEntries(state.leaderboard?.entries || [], "classic");
+  const saved = state.signedIn && state.leaderboardName && ranked.find(
     entry => entry.leaderboardName === state.leaderboardName && entry.hasPrediction !== false);
+  const record = document.getElementById("home-record");
+  record.hidden = !saved;
+  if (saved) {
+    const score = leaderboardScore(saved, "classic");
+    document.getElementById("home-rank").textContent = saved.rank
+      ? (saved.tied ? "T" : "#") + saved.rank : "—";
+    document.getElementById("home-points").textContent = formatLeaderboardScore(score.total);
+    document.getElementById("home-projected").textContent = formatLeaderboardScore(score.projected, 1);
+  }
   let draft = false;
   const season = state.predictionWindow?.season;
   if (season && !state.predictionsLocked) {
@@ -46,10 +56,10 @@ function renderHomeGroups() {
 }
 
 function renderLeaderboard() {
-  updateHomeAction();
   const leaderboard = state.leaderboard;
   const mode = state.leaderboardScoringMode || "classic";
   const entries = rankLeaderboardEntries(leaderboard?.entries || [], mode);
+  updateHomeAction(entries);
   elements.leaderboardTableShell.classList.toggle("hidden", !entries.length);
   elements.emptyLeaderboard.classList.toggle("hidden", Boolean(entries.length));
   renderLeaderboardRows(elements.leaderboardBody, entries, mode);
@@ -151,6 +161,7 @@ async function loadLeaderboard() {
       });
     } else {
       state.leaderboard = null;
+      updateHomeAction();
       elements.leaderboardStatus.textContent =
         "The leaderboard could not be loaded. Please refresh and try again.";
       elements.emptyLeaderboard.classList.add("hidden");

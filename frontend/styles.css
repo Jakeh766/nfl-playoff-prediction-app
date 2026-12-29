@@ -2656,6 +2656,13 @@ body .champion-display strong {
 .group-settings-menu .group-settings-danger { color: var(--danger-text); }
 .group-settings-menu button.hidden { display: none; }
 
+.first-group-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.groups-page:has(#group-cards:empty) .group-add,
+#group-cards:not(:empty) + .first-group-actions,
+.empty-groups:empty { display: none; }
+#group-leaderboard-status { margin: 8px 0 0; font-size: 14px; }
+.group-commissioner-label { margin: 0 0 16px; overflow-wrap: anywhere; color: var(--muted); font-size: 14px; }
+.group-commissioner-label strong { color: var(--text); }
 .empty-groups {
   padding: 30px;
   color: var(--muted);
@@ -2725,9 +2732,6 @@ body .champion-display strong {
 .group-hub-header .group-invite-button { flex-shrink: 0; min-height: 44px; color: var(--ink); background: #fffefa; border-color: #fffefa; }
 .group-hub-header .group-invite-button:hover { background: #dbe8f5; border-color: #dbe8f5; }
 .group-hub-header button:focus-visible { outline: 3px solid #f4b942; outline-offset: 4px; }
-.group-hub-facts { display: grid; grid-template-columns: minmax(0, 2fr) minmax(90px, 0.6fr) minmax(0, 1fr); gap: 28px; margin: 24px 0 0; padding-top: 20px; border-top: 1px solid #3d526b; }
-.group-hub-facts dt { margin: 0 0 6px; color: #c7d6e5; font-size: 0.75rem; font-weight: 500; }
-.group-hub-facts dd { margin: 0; font-size: 0.875rem; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .group-detail-tabs { display: flex; gap: 12px; margin-bottom: 26px; padding: 0 20px; background: var(--card); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; }
 .group-detail-tab { min-height: 54px; padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 0.875rem; font-weight: 700; cursor: pointer; }
 .group-detail-tab:hover { color: var(--link); }
@@ -2854,8 +2858,6 @@ body .champion-display strong {
   .group-header-actions { width: 100%; }
   .group-hub-header .group-invite-button { flex: 1; }
   .group-settings-panel, .group-settings-panel.group-settings-commissioner { inset-inline: 16px; width: auto; }
-  .group-hub-facts { grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr); gap: 16px 24px; margin-top: 20px; }
-  .group-season-fact { grid-column: 1 / -1; }
   .group-detail-tabs { gap: 0; justify-content: space-between; padding: 0 6px; }
   .group-detail-tab { padding-inline: 10px; font-size: 0.8125rem; }
   .group-panel-heading { flex-wrap: wrap; gap: 10px; }
@@ -3996,6 +3998,15 @@ body .home-hero {
 .home-hero h1 { font-size: clamp(42px, 5.1vw, 76px); line-height: 1.04; margin-bottom: 18px; }
 .playoff-art svg { width: 100%; display: block; }
 .home-hero .hero-description { font-size: 17px; }
+.home-hero-copy:has(#home-record:not([hidden])) :is(.hero-description, .play-guide) { display: none; }
+#home-record:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px clamp(22px, 4vw, 52px);
+  margin: 22px 0 0;
+}
+#home-record dt { color: var(--muted); font-size: 13px; font-weight: 700; }
+#home-record dd { margin: 2px 0 0; font: 600 30px/1.2 var(--display); font-variant-numeric: tabular-nums; }
 .home-hero .hero-actions { align-items: center; flex-flow: row wrap; gap: 12px 24px; margin-top: 24px; }
 .home-hero .button-hero { min-width: 168px; min-height: 50px; width: auto; font-size: 16px; }
 .play-guide { font-size: 14px; line-height: 1.6; color: var(--muted); }
@@ -4025,7 +4036,7 @@ body .home-hero {
   gap: 12px;
 }
 .overview-title { margin-bottom: 18px; }
-.overview-title h2, body .bracket-heading h2 { font: 600 26px/1.2 var(--display); margin: 0; text-transform: none; letter-spacing: normal; }
+.overview-title h2 { font: 600 26px/1.2 var(--display); margin: 0; text-transform: none; letter-spacing: normal; }
 .overview-title a, #home-memberships a { font-size: 14px; text-decoration: none; }
 .overview-title a:hover, #home-memberships a:hover strong { text-decoration: underline; }
 #home-memberships a { min-height: 56px; border-bottom: 1px solid var(--divider); color: var(--text); }
@@ -4174,14 +4185,14 @@ body .home-hero {
 .predictor .seed-group-heading:has(+ .seed-row:not(.has-team)) span { font-weight: 500; }
 .pick-status { margin-left: auto; text-align: right; }
 #draft-status:not(:empty) + .save-state, #undo-pick[hidden], .predictions-locked .field-actions,
-#super-bowl-status:empty, #review-summary:empty { display: none; }
+#super-bowl-status:empty { display: none; }
 #draft-status:not(:empty) { color: var(--muted); }
 #step-field, #field-step { scroll-margin-top: 66px; }
 .predictor .conference-title { padding: 12px 20px; gap: 10px; }
 .conference-title h3 { margin: 0; font: 600 22px/1.2 var(--display); }
 .predictor .seed-group-heading span { font-size: 12px; letter-spacing: 0; }
 .predictor .bracket-section { margin-top: 16px; padding-top: 0; border: none; }
-.predictor .bracket-heading { margin-bottom: 16px; align-items: center; flex-direction: row; }
+.predictor .bracket-heading { margin-bottom: 12px; justify-content: flex-end; flex-direction: row; }
 #review-step { align-items: center; }
 #save-prediction[hidden] { display: none; }
 .home-overview .leaderboard-table-shell { scrollbar-gutter: auto; }
@@ -4198,7 +4209,6 @@ body .home-hero {
   .leaderboard-player-button strong { overflow-wrap: anywhere; }
   .group-directory .group-card h2 { font-size: 16px; }
 }
-#review-summary { margin-right: auto; overflow-wrap: anywhere; }
 #review-step .button:disabled { box-shadow: none; }
 #review-step .bracket-share-action:has(button:disabled:not([aria-busy="true"])) { display: none; }
 #review-step:has(#share-bracket:enabled) #save-prediction:disabled:not([aria-busy="true"]) { display: none; }
@@ -4271,7 +4281,6 @@ body .super-bowl-card { box-shadow: none; }
   .pick-status { font-size: 11px; max-width: 48%; }
   .pick-status .save-state { font-size: 11px; }
   #review-step, .predictor .field-actions { gap: 10px; margin-top: 16px; align-items: stretch; }
-  .predictor .bracket-heading h2 { font-size: 22px; }
   #review-step { padding-bottom: 12px; }
   .predictor .bracket-shell .round { gap: 8px; }
   body .round-label, body .round.championship .round-label { min-height: 0; padding: 10px 0; }
