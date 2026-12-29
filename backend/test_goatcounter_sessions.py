@@ -353,6 +353,83 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn("PRIVATE", json.dumps([later, self.cache.writes]))
         self.assertEqual(sum(c.args[0] == "export" for c in request.call_args_list), 1)
 
+    def test_create_404_schedules_one_shared_retry_and_recovers(self):
+        # Exercise the real adapter path, including per-page fallback. No
+        # attempt to fetch metadata for an ID that was never returned.
+        posts = []
+        def api(url, token, body=None, **kwargs):
+            if body is not None:
+                posts.append((url, body))
+                if len(posts) == 1:
+                    raise HTTPError(url, 404, "PRIVATE", {"Content-Type": "text/html; PRIVATE"}, None)
+                return self.request("export", body=body)
+            if "/stats/" in url:
+                return {"total": 40, "hits": []}
+            return self.request(url.split("/api/v0/")[1])
+
+        config = {"goatcounter": {**SETTINGS, "token": "PRIVATE"}}
+        with patch.object(providers, "http_json", side_effect=api), \
+                patch.object(providers, "http_export", return_value=export([row(), row()])) as download:
+            failed = providers.goatcounter(config, START, END)
+            self.assertEqual(failed["metrics"][-1]["value"], 40)
+            self.assertIn("HTTP 404 (HTML response)", failed["exportIssue"])
+            self.assertEqual(sessions.timestamp(failed["exportRetryAt"]).timestamp(), NOW + 60)
+            with patch.object(sessions.time, "time", return_value=NOW + 59):
+                other = providers.goatcounter(config, END, END)
+            self.assertEqual(failed["exportRetryAt"], other["exportRetryAt"])
+            self.assertEqual(failed["exportIssue"], other["exportIssue"])
+            self.assertEqual(len(posts), 1)
+            download.assert_not_called()
+            with patch.object(sessions.time, "time", return_value=NOW + 60):
+                ready = providers.goatcounter(config, START, END)
+        self.assertEqual(posts, [("https://predictplayoffs.goatcounter.com/api/v0/export",
+                                  {"format": "csv", "start_from_hit_id": 0})] * 2)
+        self.assertEqual(ready["metrics"][1]["value"], 2)
+        self.assertNotIn("exportRetryAt", ready)
+        self.assertNotIn("PRIVATE", json.dumps([failed, other, self.cache.writes]))
+
+    def test_repeated_create_404_returns_to_hourly_cooldown(self):
+        request = Mock(side_effect=HTTPError("https://private.example", 404, "PRIVATE",
+                                             {"Content-Type": "application/json"}, None))
+        sessions.report(SETTINGS, START, END, request)
+        with patch.object(sessions.time, "time", return_value=NOW + 60):
+            failed, _ = sessions.report(SETTINGS, START, END, request)
+        self.assertIn("HTTP 404 (JSON response)", failed["exportIssue"])
+        self.assertEqual(sessions.timestamp(failed["exportRetryAt"]).timestamp(),
+                         NOW + 60 + sessions.EXPORT_INTERVAL)
+        with patch.object(sessions.time, "time", return_value=NOW + 120):
+            sessions.report(SETTINGS, START, END, request)
+        self.assertEqual(request.call_count, 2)
+
+    def test_create_404_respects_retry_and_quota_headers(self):
+        for headers, wait in [
+            ({"Retry-After": "180"}, 185),
+            ({"X-Rate-Limit-Remaining": "0", "X-Rate-Limit-Reset": "900"}, 905),
+            ({"Retry-After": "120", "X-Rate-Limit-Remaining": "0", "X-Rate-Limit-Reset": "600"}, 605),
+            ({"X-Rate-Limit-Remaining": "0"}, sessions.EXPORT_INTERVAL),
+            ({"Retry-After": "invalid"}, sessions.EXPORT_INTERVAL),
+        ]:
+            with self.subTest(headers=headers):
+                self.cache.item.clear()
+                failure = HTTPError("https://private.example", 404, "PRIVATE", headers, None)
+                result, _ = sessions.report(SETTINGS, START, END, Mock(side_effect=failure))
+                self.assertEqual(sessions.timestamp(result["exportRetryAt"]).timestamp(), NOW + wait)
+                if "X-Rate-Limit-Remaining" in headers:
+                    self.assertIn("no requests left", result["exportIssue"])
+
+    def test_metadata_404_does_not_reopen_creation_slot(self):
+        def api(suffix, **kwargs):
+            if suffix == "export":
+                return self.request(suffix, **kwargs)
+            raise HTTPError("https://private.example", 404, "PRIVATE", {}, None)
+        request = Mock(side_effect=api)
+        result, _ = sessions.report(SETTINGS, START, END, request)
+        self.assertNotIn("exportRetryAt", result)
+        self.assertEqual(self.cache.item["nextExportAt"], NOW + sessions.EXPORT_INTERVAL)
+        with patch.object(sessions.time, "time", return_value=NOW + 60):
+            sessions.report(SETTINGS, START, END, request)
+        self.assertEqual(sum(c.args[0] == "export" for c in request.call_args_list), 1)
+
     def test_rejected_create_honors_rate_limit_reset_and_clears_diagnostic_on_success(self):
         failure = HTTPError("https://private.example", 429, "PRIVATE", {"Retry-After": "120"}, None)
         request = Mock(side_effect=failure)
