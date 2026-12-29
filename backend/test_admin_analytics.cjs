@@ -330,11 +330,26 @@ test("missing export ID schedules recovery at the hourly reservation boundary", 
     exportRetryAt: new Date(Date.now() + 1800000).toISOString() } } };
   const app = await boot(options);
   assert.match(app.elements.get("analytics-reports").children[0].text, /HTTP 429.*Next export attempt at/);
+  assert.match(app.elements.get("analytics-status").textContent, /3 of 4 reports ready.*Traffic retry scheduled/);
   assert.doesNotMatch(app.elements.get("analytics-status").textContent, /Retrying in a minute/);
   assert.ok(options.retry.delay > 1799000 && options.retry.delay <= 1802000);
   options.reports.goatcounter = {};
   await options.retry.callback();
   assert.doesNotMatch(app.elements.get("analytics-reports").children[0].text, /HTTP 429|Next export attempt/);
+  assert.equal(app.elements.get("analytics-status").textContent, "4 of 4 reports ready");
+});
+
+test("traffic shows only verified dates when the export day is incomplete", async () => {
+  const app = await boot({ reports: { goatcounter: { stale: true, partialRange: true,
+    range: { start: "2026-12-01", end: "2026-12-29", timezone: "UTC" },
+    coveredThrough: "2026-12-27", exportAsOf: "2026-12-28T22:00:00Z",
+    message: "Traffic totals cover 2026-12-01 through 2026-12-27 UTC only. Later dates are pending.",
+    exportIssue: "GoatCounter returned HTTP 404 for the export request.",
+    exportAttemptedAt: "2026-12-29T20:03:51Z",
+    exportRetryAt: new Date(Date.now() + 1800000).toISOString() } } });
+  const traffic = app.elements.get("analytics-reports").children[0].text;
+  assert.match(traffic, /through 2026-12-27 UTC only.*HTTP 404.*Last attempt at.*Next export attempt at/);
+  assert.doesNotMatch(traffic, /Data through 2026-12-28/);
 });
 
 test("export errors show unavailable and stop promising retries after two attempts", async () => {

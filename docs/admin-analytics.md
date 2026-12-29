@@ -353,8 +353,12 @@ read access (Restricted is sufficient). No domain delegation or project Editor
 role is needed. Obsolete provider settings are ignored and can be removed
 privately from the appropriate parameter. Preserve the existing working Google setup.
 
-The private DynamoDB cache uses a 15-minute freshness window, five-minute setup
-cooldown and conditional refresh leases. Refresh errors retry after a minute.
+The private DynamoDB cache normally uses a 15-minute freshness window, five-minute setup
+cooldown and conditional refresh leases. A complete Traffic report from a snapshot
+taken at least 15 minutes after the selected UTC dates ended can stay fresh until
+the next UTC midnight. This avoids requesting another export for unchanged dates.
+Current, partial and delayed reports never receive this extension.
+Refresh errors retry after a minute.
 For up to 24 hours a failed refresh can reuse the last success for that exact
 report and range with its original timestamp and an explicit warning. An open
 dashboard retries delayed reports twice. Traffic reads the hourly export first,
@@ -376,8 +380,12 @@ ID it received directly from GoatCounter.
 Each reservation sends one creation request with a seven-second socket timeout.
 The next slot starts an hour plus five seconds after a successful response.
 An uncertain outcome keeps the full reservation. The first HTTP 404 when
-starting an export allows one shared retry after a minute. Consecutive 404s
-return to the hourly schedule. A 404 when checking or downloading an existing
+starting an export allows one shared retry after a minute. A second 404
+within the hour restores the full hold. After waiting a full interval a
+new attempt can earn one early retry again. Only the initial reservation
+sets the 48-hour expiry, so its original start time can be recovered even
+when a rejection changes the retry deadline. The dashboard shows both times.
+A 404 when checking or downloading an existing
 export never opens a creation slot. The dashboard distinguishes HTML and JSON
 404 responses and flags exhausted quota without storing raw headers or bodies.
 
@@ -390,8 +398,12 @@ Requests are paced at four per second per report.
 
 If a new ID cannot be saved, the dashboard schedules its next attempt for
 the next allowed time. It can re-read the prior export for complete UTC days
-when the snapshot is less than 24 hours old. The same CSV validation and
-environment filters apply. The report identifies stale data. A fixed error
+when the snapshot is less than 24 hours old. A cached full report for the
+exact dates takes precedence over a shorter overlap. For rolling ranges,
+the dashboard can recompute totals through the last completed UTC day in
+the earlier export. It identifies the covered dates, leaves later rows
+unmeasured and excludes the partial report from engagement estimates.
+The same CSV validation and environment filters apply. The report identifies stale data. A fixed error
 code or HTTP status stays with the reservation until the next attempt so
 subsequent reports can explain the failure without access to logs. An
 interrupted reservation with no recorded cause is reported separately.

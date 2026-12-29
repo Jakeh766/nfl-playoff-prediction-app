@@ -23,6 +23,7 @@ MAX_COMPRESSED = 2_000_000
 MAX_DECOMPRESSED = 10_000_000
 MAX_ROWS = 100_000
 EXPORT_INTERVAL = 3605  # Shared across date ranges/containers; GoatCounter allows one/hour.
+RESERVATION_TTL = 172800
 
 
 class ExportUnavailable(ValueError):
@@ -30,10 +31,11 @@ class ExportUnavailable(ValueError):
 
 
 class ExportCooldown(ExportUnavailable):
-    def __init__(self, reason, retry_at, previous):
+    def __init__(self, reason, retry_at, previous, attempted_at=None):
         super().__init__(reason)
         self.retry_at = retry_at
         self.previous = previous
+        self.attempted_at = attempted_at
 
 
 def timestamp(value):
@@ -167,15 +169,27 @@ def record_failure(table, key, deadline, code, retry_at):
     return retry_at
 
 
-def rejection_retry_at(error, item, deadline):
+def reservation_start(item):
+    # Only the original reservation sets the two-day TTL, including on
+    # older records. nextExportAt may have changed after an HTTP rejection.
+    if item.get("expiresAt"):
+        return int(item["expiresAt"]) - RESERVATION_TTL
+    return None
+
+
+def rejection_retry_at(error, item, now):
     """Schedule a new reservation only after a definite creation rejection."""
+    deadline = now + EXPORT_INTERVAL
     headers = error.headers or {}
     if error.code == 404:
         # The POST targets the collection, not an existing ID. A transient
         # route failure can clear quickly. Bound retries across all readers
-        # using the prior slot's diagnostic, not a per-Lambda counter.
+        # using the prior slot's original deadline. A full hour of waiting
+        # replenishes the retry, even if there hasn't been a success yet.
         if str(item.get("exportFailure", "")).startswith("http_404"):
-            return deadline
+            previous_start = reservation_start(item)
+            if previous_start is None or now - previous_start < EXPORT_INTERVAL:
+                return deadline
     elif error.code != 429 or "Retry-After" not in headers:
         return deadline
 
@@ -209,7 +223,7 @@ def create_export(table, key, item, now, request):
                 code = "http_404_html"
             elif media == "application/json":
                 code = "http_404_json"
-        retry_at = rejection_retry_at(error, item, deadline)
+        retry_at = rejection_retry_at(error, item, now)
     except Exception as error:
         cause = error.reason if isinstance(error, URLError) else error
         code = "timeout" if isinstance(cause, TimeoutError) else "create"
@@ -219,7 +233,7 @@ def create_export(table, key, item, now, request):
             return save_export(table, key, deadline, export_id, now)
         code = "invalid"
     retry_at = record_failure(table, key, deadline, code, retry_at)
-    raise ExportCooldown(failure_message(code), retry_at, previous_export(item))
+    raise ExportCooldown(failure_message(code), retry_at, previous_export(item), now)
 
 
 def save_export(table, key, deadline, export_id, now):
@@ -265,7 +279,7 @@ def export_snapshot(site, request):
             table.update_item(Key=key,
                 UpdateExpression="SET nextExportAt = :next, pendingUntil = :next, expiresAt = :ttl REMOVE exportFailure",
                 ConditionExpression="attribute_not_exists(nextExportAt) OR nextExportAt <= :now",
-                ExpressionAttributeValues={":next": now + EXPORT_INTERVAL, ":now": now, ":ttl": now + 172800})
+                ExpressionAttributeValues={":next": now + EXPORT_INTERVAL, ":now": now, ":ttl": now + RESERVATION_TTL})
         except Exception as error:
             if getattr(error, "response", {}).get("Error", {}).get("Code") != "ConditionalCheckFailedException":
                 raise
@@ -289,7 +303,7 @@ def export_snapshot(site, request):
         if waiting:
             failure = item.get("exportFailure") if pending else None
             if failure or now - (deadline - EXPORT_INTERVAL) > 10:
-                raise ExportCooldown(failure_message(failure), deadline, previous_export(item))
+                raise ExportCooldown(failure_message(failure), deadline, previous_export(item), reservation_start(item))
             continue
         snapshot = read_export(item, request)
         if snapshot is not None:
@@ -334,19 +348,26 @@ def report(settings, start, end, request, *, include_traffic=False, environment=
             result["note"] += f" Tracking began {collected_from.isoformat()}. Earlier site-wide counts cannot be reconstructed."
             if end < collected_from.date() or not include_traffic:
                 return finish(900)
+        measured_end = end
         try:
             snapshot = export_snapshot(settings.get("site", "predictplayoffs"), request)
         except ExportCooldown as error:
             retry = datetime.fromtimestamp(error.retry_at, timezone.utc).isoformat()
             result["exportRetryAt"] = retry
             result["exportIssue"] = str(error)
+            if error.attempted_at is not None:
+                result["exportAttemptedAt"] = datetime.fromtimestamp(error.attempted_at, timezone.utc).isoformat()
             result["note"] += f" {error} Next export allowed at {retry}."
             previous = error.previous
             if not previous:
                 return finish(60)
-            # Never pass off an unfinished UTC day as a complete range.
+            # A rolling range advances at midnight UTC. Recompute over the
+            # overlap from the CSV, never by adding daily session counts.
             prior = timestamp(previous["snapshotAt"])
-            if prior.date() <= end or time.time() - prior.timestamp() >= 86400:
+            measured_end = min(end, prior.date() - timedelta(days=1))
+            if (measured_end < max(start, collected_from.date())
+                    or (not include_traffic and measured_end != end)
+                    or not 0 <= time.time() - prior.timestamp() < 86400):
                 return finish(60)
             snapshot = read_export(previous, request)
             if snapshot is None:
@@ -362,14 +383,17 @@ def report(settings, start, end, request, *, include_traffic=False, environment=
         if start > as_of.date():
             result["note"] += " This export predates the selected range."
             return finish(60)
-        traffic = traffic_counts(compressed, start, end, collected_from, rows, environment=environment or os.environ.get("ENVIRONMENT", "dev"))
+        traffic = traffic_counts(compressed, start, measured_end, collected_from, rows, environment=environment or os.environ.get("ENVIRONMENT", "dev"))
         traffic.update(collectedFrom=collected_from.isoformat(), asOf=as_of.isoformat())
+        if measured_end < end:
+            traffic["coveredThrough"] = measured_end.isoformat()
+            result["note"] += f" Totals include only dates through {measured_end} UTC."
         result["value"] = traffic["sessions"]
         result["note"] += (f" Export requested {as_of.isoformat()}; refreshed at most hourly. "
                            "New pageviews can take a few minutes to reach an export. Events and identified bots excluded.")
         if start <= collected_from.date():
             result["note"] += f" Initial collection day is partial, starting {collected_from.isoformat()}."
-        if end >= as_of.date():
+        if measured_end >= as_of.date():
             result["note"] += " Current-day data is incomplete."
         return finish(900)
     except HTTPError as error:

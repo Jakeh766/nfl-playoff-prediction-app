@@ -400,6 +400,52 @@ class SessionTests(unittest.TestCase):
         with patch.object(sessions.time, "time", return_value=NOW + 120):
             sessions.report(SETTINGS, START, END, request)
         self.assertEqual(request.call_count, 2)
+        next_hour = NOW + 60 + sessions.EXPORT_INTERVAL
+        with patch.object(sessions.time, "time", return_value=next_hour):
+            fresh, _ = sessions.report(SETTINGS, START, END, request)
+        self.assertEqual(sessions.timestamp(fresh["exportRetryAt"]).timestamp(), next_hour + 60)
+        with patch.object(sessions.time, "time", return_value=next_hour + 60):
+            ready, _ = sessions.report(SETTINGS, START, END, self.request)
+        self.assertEqual(ready["value"], 2)
+        self.assertNotIn("exportAttemptedAt", ready)
+
+    def test_rolling_range_during_legacy_404_uses_only_complete_utc_days(self):
+        now = int(sessions.timestamp("2026-12-29T20:24:16Z").timestamp())
+        deadline = now + 2380
+        self.cache.item = {"nextExportAt": deadline, "pendingUntil": deadline, "exportFailure": "http_404",
+                           "expiresAt": deadline - 3605 + 172800, "exportId": 123, "snapshotAt": "2026-12-28T22:00:00Z"}
+        data = export([row(path="/prod/nba", created="2026-12-01T12:00:00Z"),
+                       row(path="/prod/nba", created="2026-12-27T23:59:59Z"),
+                       row(path="/prod", session=SESSION_B, created="2026-12-28T00:00:00Z"),
+                       row(path="/nba", session=SESSION_B, created="2026-12-26T00:00:00Z")])
+        with patch.dict(os.environ, {"ENVIRONMENT": "prod"}), patch.object(sessions.time, "time", return_value=now), \
+                patch.object(providers, "http_json", return_value={**self.request("export/123"), "num_rows": 4}) as api, \
+                patch.object(providers, "http_export", return_value=data):
+            report = providers.goatcounter({"goatcounter": {**SETTINGS, "token": "test"}},
+                                           date(2026, 12, 1), date(2026, 12, 28))
+        self.assertTrue(report["stale"] and report["partialRange"])
+        self.assertIn("2026-12-01 through 2026-12-27 UTC only", report["message"])
+        self.assertEqual(report["coveredThrough"], "2026-12-27")
+        self.assertEqual(report["exportAsOf"], "2026-12-28T22:00:00+00:00")
+        self.assertEqual(sessions.timestamp(report["exportRetryAt"]).timestamp(), deadline)
+        self.assertEqual(report["exportAttemptedAt"], "2026-12-29T20:03:51+00:00")
+        self.assertEqual([m["value"] for m in report["metrics"][:2]], [1, 2])
+        days = report["tables"][0]["rows"]
+        self.assertEqual(days[-2]["cumulative"], 2)
+        self.assertEqual(days[-1], {"day": "2026-12-28", "sessions": None, "pageviews": None, "cumulative": None})
+        self.assertEqual(report["tables"][1]["rows"], [{"page": "/nba", "pageviews": 2}])
+        api.assert_called_once_with("https://predictplayoffs.goatcounter.com/api/v0/export/123", "test")
+        self.assertFalse(self.cache.writes)
+
+    def test_prior_snapshot_without_a_complete_requested_day_never_claims_zero(self):
+        self.cache.item = {"nextExportAt": NOW + 600, "pendingUntil": NOW + 600, "exportFailure": "http_404",
+                           "exportId": 123, "snapshotAt": "2026-10-06T10:00:00Z"}
+        request = Mock()
+        result, _, traffic = sessions.report(SETTINGS, END, END, request, include_traffic=True)
+        self.assertIsNone(result["value"])
+        self.assertIsNone(traffic)
+        self.assertIn("HTTP 404", result["exportIssue"])
+        request.assert_not_called()
 
     def test_create_404_respects_retry_and_quota_headers(self):
         for headers, wait in [

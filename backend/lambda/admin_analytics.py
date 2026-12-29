@@ -115,6 +115,7 @@ def cached_report(provider, start, end, *, preview_prefix=None):
     # A previous reservation deadline must not schedule another refresh after
     # it has passed, even if this refresh fails or loses the lease.
     previous.pop("exportRetryAt", None)
+    previous.pop("exportAttemptedAt", None)
     previous.pop("exportIssue", None)
     def last_good():
         if previous.get("status") != "ok" or previous.get("exportPending"):
@@ -123,7 +124,8 @@ def cached_report(provider, start, end, *, preview_prefix=None):
         if now - fetched >= 86400:
             return None
         return {**previous, "stale": True, "cached": True, "retryAfter": 60,
-                "message": "Refresh delayed. Showing the last successful report."}
+                "message": previous["message"] if previous.get("coveredThrough") else
+                           "Refresh delayed. Showing the last successful report."}
 
     owner = str(uuid.uuid4())
     try:
@@ -149,12 +151,25 @@ def cached_report(provider, start, end, *, preview_prefix=None):
         if provider == "goatcounter":
             # Pending exports need a short retry, not the normal 15-minute cache.
             ttl = min(900, max(30, int(report.pop("_cache_seconds", 900))))
+            if (report.get("exportAsOf") and not report.get("stale")
+                    and not report.get("partialRange") and not report.get("exportPending")):
+                # Completed dates don't need a new export every hour. Allow
+                # time for late arrivals before reusing the exact aggregate.
+                snapshot = datetime.fromisoformat(report["exportAsOf"])
+                cutoff = datetime.combine(end + timedelta(days=1), datetime.min.time(), timezone.utc)
+                if snapshot >= cutoff + timedelta(minutes=15):
+                    ttl = max(ttl, 86400 - now % 86400)
         result.update(report)
-        if result.get("exportPending"):
+        if result.get("coveredThrough") and not previous.get("coveredThrough"):
+            # Prefer a verified full-range report over a shorter overlap.
+            result = last_good() or result
+        elif result.get("exportPending"):
             result["retryAfter"] = ttl
             result = last_good() or result
         if report.get("exportRetryAt"):
             result["exportRetryAt"] = report["exportRetryAt"]
+            if report.get("exportAttemptedAt"):
+                result["exportAttemptedAt"] = report["exportAttemptedAt"]
             if report.get("exportIssue"):
                 result["exportIssue"] = report["exportIssue"]
             result.pop("retryAfter", None)
