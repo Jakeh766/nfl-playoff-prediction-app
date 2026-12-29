@@ -377,7 +377,25 @@ first write succeeded but its acknowledgment was lost, the backend reads back
 the saved pair. If storage remains unavailable, the caller can still use the
 ID it received directly from GoatCounter.
 
-Each reservation sends one creation request with a seven-second socket timeout.
+Before creating a new export, the reservation owner makes an authenticated
+`GET /api/v0/me` with a two-second socket timeout. It checks only for HTTP 200
+and closes the response without reading, logging or storing account or token
+data. Cached reports, existing export IDs and other readers skip this check.
+The [upstream investigation](https://github.com/arp242/goatcounter/issues/948#issuecomment-7789353467)
+identifies a likely cause of first-request 404s. Updating a token's last-used
+timestamp after 24 hours can invalidate the in-memory user lookup for that
+request. The export rate limiter runs before that lookup, so making the POST
+first risks spending the site's hourly opportunity without receiving an ID.
+
+An initial 404 on the check or another GET allows one immediate read retry
+unless the provider signals a delay or exhausted quota. If the check recovers,
+**Definitions and coverage** records that fact. If it fails, the application
+skips the POST, records a separate check failure and normally tries again
+after a minute, subject to provider limits. Authentication denials and
+read quota holds also pause fallback reads. A check failure alone does
+not mean the export endpoint returned 404.
+
+Each reservation sends at most one creation request with a seven-second socket timeout.
 The next slot starts an hour plus five seconds after a successful response.
 An uncertain outcome keeps the full reservation. The first HTTP 404 when
 starting an export allows one shared retry after a minute. A second 404
@@ -389,10 +407,10 @@ A 404 when checking or downloading an existing
 export never opens a creation slot. The dashboard distinguishes HTML and JSON
 404 responses and flags exhausted quota without storing raw headers or bodies.
 
-HTTP 429 requires a numeric Retry-After to shorten the wait. For both 404 and
+On creation, HTTP 429 requires a numeric Retry-After to shorten the wait. For both 404 and
 429 the backend considers Retry-After and an exhausted quota's X-Rate-Limit-Reset,
 adding five seconds to the longer delay with a one-minute minimum. An exhausted
-quota without usable timing information keeps the full reservation. Reads
+quota without usable timing information keeps the full reservation. Other reads
 retain their four-second timeout and one bounded retry for transient errors.
 Requests are paced at four per second per report.
 

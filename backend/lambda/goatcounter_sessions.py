@@ -30,9 +30,14 @@ class ExportUnavailable(ValueError):
     """Only fixed application-authored diagnostics may reach the private UI."""
 
 
+class ExportCheckFailed(Exception):
+    """Authentication failed before any export POST was attempted."""
+
+
 class ExportCooldown(ExportUnavailable):
-    def __init__(self, reason, retry_at, previous, attempted_at=None):
-        super().__init__(reason)
+    def __init__(self, code, retry_at, previous, attempted_at=None):
+        super().__init__(failure_message(code))
+        self.pause_reads = code in ("check_401", "check_403", "check_429", "check_limited")
         self.retry_at = retry_at
         self.previous = previous
         self.attempted_at = attempted_at
@@ -132,6 +137,8 @@ EXPORT_FAILURES = {
     "timeout": "The export request timed out before an ID was received.",
     "invalid": "GoatCounter returned an invalid export ID.",
     "create": "The export request failed before an ID could be read.",
+    "check": "GoatCounter authentication check failed. No export request was sent.",
+    "check_limited": "GoatCounter requested a delay during authentication. No export request was sent.",
     "save": "The dashboard could not save the new export ID.",
     "interrupted": "No response was saved for this export reservation.",
     "http_404_html": "Starting the GoatCounter export returned HTTP 404 (HTML response).",
@@ -145,6 +152,8 @@ def failure_message(code):
         return EXPORT_FAILURES["interrupted"]
     if re.fullmatch(r"http_[45][0-9]{2}", code):
         return f"GoatCounter returned HTTP {code[-3:]} for the export request."
+    if re.fullmatch(r"check_[45][0-9]{2}", code):
+        return f"GoatCounter authentication check returned HTTP {code[-3:]}. No export request was sent."
     return EXPORT_FAILURES.get(code, EXPORT_FAILURES["interrupted"])
 
 
@@ -192,7 +201,11 @@ def rejection_retry_at(error, item, now):
                 return deadline
     elif error.code != 429 or "Retry-After" not in headers:
         return deadline
+    return provider_retry_at(headers, deadline)
 
+
+def provider_retry_at(headers, deadline):
+    """Respect provider delays, with a one-minute minimum for shared retries."""
     delays = []
     if "Retry-After" in headers:
         delays.append(headers["Retry-After"])
@@ -211,6 +224,19 @@ def create_export(table, key, item, now, request):
     retry_at = deadline
     try:
         result = request("export", body={"format": "csv", "start_from_hit_id": 0})
+    except ExportCheckFailed as error:
+        # Only the read-only check ran. A failed check must not consume a
+        # full hour of export quota or be mistaken for a failed POST.
+        cause = error.__cause__
+        code = "check"
+        headers = {}
+        if isinstance(cause, HTTPError):
+            code = f"check_{int(cause.code)}"
+            headers = cause.headers or {}
+            if cause.code != 429 and ("Retry-After" in headers or headers.get("X-Rate-Limit-Remaining") == "0"):
+                code = "check_limited"
+            cause.close()
+        retry_at = provider_retry_at(headers, deadline)
     except HTTPError as error:
         code = f"http_{int(error.code)}"
         if error.code == 404:
@@ -233,7 +259,7 @@ def create_export(table, key, item, now, request):
             return save_export(table, key, deadline, export_id, now)
         code = "invalid"
     retry_at = record_failure(table, key, deadline, code, retry_at)
-    raise ExportCooldown(failure_message(code), retry_at, previous_export(item), now)
+    raise ExportCooldown(code, retry_at, previous_export(item), now)
 
 
 def save_export(table, key, deadline, export_id, now):
@@ -303,7 +329,7 @@ def export_snapshot(site, request):
         if waiting:
             failure = item.get("exportFailure") if pending else None
             if failure or now - (deadline - EXPORT_INTERVAL) > 10:
-                raise ExportCooldown(failure_message(failure), deadline, previous_export(item), reservation_start(item))
+                raise ExportCooldown(failure, deadline, previous_export(item), reservation_start(item))
             continue
         snapshot = read_export(item, request)
         if snapshot is not None:
@@ -358,6 +384,11 @@ def report(settings, start, end, request, *, include_traffic=False, environment=
             if error.attempted_at is not None:
                 result["exportAttemptedAt"] = datetime.fromtimestamp(error.attempted_at, timezone.utc).isoformat()
             result["note"] += f" {error} Next export allowed at {retry}."
+            if error.pause_reads:
+                # /me uses the ordinary read quota, shared with stats and
+                # downloads. Do not immediately send more rejected reads.
+                result["pauseReads"] = True
+                return finish(60)
             previous = error.previous
             if not previous:
                 return finish(60)
