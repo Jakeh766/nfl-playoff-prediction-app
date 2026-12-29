@@ -9,6 +9,38 @@ from test_nba import prediction as nba_prediction
 
 
 class SharingTests(unittest.TestCase):
+    def test_pick_results_wait_for_series_and_follow_the_team_in_each_round(self):
+        token = app.SPORT.set("nba")
+        self.addCleanup(app.SPORT.reset, token)
+        p = nba_prediction()
+        west = p["picks"]["West"]
+        winner = west["r1-1-8"]
+        loser = west["r1-2-7"]
+        results = {"seeds": p["seeds"], "roundWinners": {}, "processedGames": {
+            "game": {"round": "wildCard", "teams": [winner, loser], "winner": winner},
+        }}
+        pending = app.public_pick_results(p["picks"], results)
+        self.assertEqual(pending, {"West": {}, "East": {}})
+        results["roundWinners"]["wildCard"] = [winner]
+        settled = app.public_pick_results(p["picks"], results)
+        self.assertEqual(settled["West"], {"r1-1-8": True, "r1-2-7": False})
+        self.assertEqual(settled["East"], {})
+        self.assertNotIn("superBowl", settled)
+
+    def test_nfl_closed_round_and_final_use_confirmed_winners(self):
+        p = valid_prediction()
+        afc = p["seeds"]["AFC"]
+        results = {"seeds": p["seeds"], "roundWinners": {
+            "wildCard": afc[1:4], "conferenceChampions": {"AFC": afc[0]},
+            "superBowlChampion": p["picks"]["superBowl"],
+        }}
+        statuses = app.public_pick_results(p["picks"], results)
+        self.assertTrue(statuses["superBowl"])
+        self.assertEqual(statuses["NFC"], {})
+        self.assertEqual(statuses["AFC"]["conf"], p["picks"]["AFC"]["conf"] == afc[0])
+        for slot in app.first_round_games():
+            self.assertEqual(statuses["AFC"][slot], p["picks"]["AFC"][slot] in afc[1:4])
+
     def status(self, prediction, results, sport="nfl"):
         token = app.SPORT.set(sport)
         try:

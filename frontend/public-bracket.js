@@ -1,7 +1,8 @@
-function createPublicTeamPick(team, selected) {
+function createPublicTeamPick(team, selected, result) {
   const row = document.createElement("div");
   row.className = "public-team-pick";
-  row.classList.toggle("selected", Boolean(team && team.name === selected));
+  const picked = Boolean(team && team.name === selected);
+  row.classList.toggle("selected", picked);
 
   const seed = document.createElement("span");
   seed.className = "team-seed";
@@ -20,8 +21,13 @@ function createPublicTeamPick(team, selected) {
 
   const check = document.createElement("span");
   check.className = "pick-check";
-  check.textContent = team && team.name === selected ? "✓" : "";
-  if (check.textContent) check.setAttribute("aria-label", "Picked to win");
+  if (picked) {
+    check.textContent = result === false ? "×" : "✓";
+    if (typeof result === "boolean") check.dataset.result = result ? "correct" : "incorrect";
+    check.title = result === false ? "Incorrect pick" : result === true ? "Correct pick" : "Picked to win";
+    check.setAttribute("role", "img");
+    check.setAttribute("aria-label", check.title);
+  }
   row.append(seed, logo, name, check);
   return row;
 }
@@ -39,7 +45,7 @@ function createPublicGameCard(conference, game, bracket) {
   }
   const selected = bracket.picks?.[conference]?.[game.id] || "";
   teamsInBracketDisplayOrder(game.teams).forEach((team) => {
-    card.appendChild(createPublicTeamPick(team, selected));
+    card.appendChild(createPublicTeamPick(team, selected, bracket.pickResults?.[conference]?.[game.id]));
   });
   return card;
 }
@@ -118,7 +124,7 @@ function createPublicFinal(bracket) {
   for (const conference of CONFERENCES) {
     const name = bracket.picks?.[conference]?.conf;
     const seed = (bracket.seeds?.[conference] || []).indexOf(name) + 1;
-    const pick = createPublicTeamPick(name ? { name, seed } : null, winner);
+    const pick = createPublicTeamPick(name ? { name, seed } : null, winner, bracket.pickResults?.superBowl);
     const label = document.createElement("span");
     label.className = "final-conference";
     label.textContent = conference;
@@ -129,7 +135,7 @@ function createPublicFinal(bracket) {
   const champion = document.createElement("div");
   champion.className = "public-champion";
   const kicker = document.createElement("span");
-  kicker.textContent = "Champion";
+  kicker.textContent = bracket.pickResults?.superBowl === false ? "Champion pick" : "Champion";
   champion.appendChild(kicker);
   if (winner) champion.appendChild(createTeamLogo(winner, "champion-logo"));
   const name = document.createElement("strong");

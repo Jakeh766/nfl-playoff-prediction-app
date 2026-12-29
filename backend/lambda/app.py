@@ -565,6 +565,38 @@ def get_leaderboard() -> dict:
     return board
 
 
+def public_pick_results(picks: dict, results: dict) -> dict:
+    """Return verdicts only for settled picks, matching advancement by team and round."""
+    rounds = results.get("roundWinners", {})
+    verdicts = {c: {} for c in conferences()}
+    for category, slots in (("wildCard", first_round_games()), ("divisional", ("div-1", "div-2"))):
+        winners = set(filter(None, rounds.get(category, [])))
+        if not winners:
+            continue
+        # A single NBA game does not settle a series. Only include opponents
+        # of teams confirmed as round winners by the results updater.
+        settled = set(winners)
+        for game in results.get("processedGames", {}).values():
+            if game.get("round") == category and game.get("winner") in winners:
+                settled.update(game.get("teams", []))
+        for conference in conferences():
+            field = set(results.get("seeds", {}).get(conference, []))
+            complete = (len(winners & field) == len(slots)
+                        or len(winners) == len(slots) * len(conferences()))
+            for slot in slots:
+                team = picks.get(conference, {}).get(slot)
+                if team and (team in settled or complete):
+                    verdicts[conference][slot] = team in winners
+    for conference in conferences():
+        team = picks.get(conference, {}).get("conf")
+        winner = rounds.get("conferenceChampions", {}).get(conference)
+        if team and winner:
+            verdicts[conference]["conf"] = team == winner
+    if picks.get("superBowl") and rounds.get("superBowlChampion"):
+        verdicts["superBowl"] = picks["superBowl"] == rounds["superBowlChampion"]
+    return verdicts
+
+
 def public_bracket(profile: dict, prediction: dict) -> dict:
     division_winners = prediction.get("divisionWinners", {})
     seeds = prediction.get("seeds", {})
@@ -576,6 +608,7 @@ def public_bracket(profile: dict, prediction: dict) -> dict:
         "leaderboardName": profile["leaderboardName"],
         "season": results.get("season"),
         "championStatus": prediction_champion_status(prediction, results),
+        "pickResults": public_pick_results(picks, results),
         "savedAt": prediction.get("savedAt"),
         "vegasScore": score_prediction(prediction, results, "vegas"),
         "divisionWinners": {

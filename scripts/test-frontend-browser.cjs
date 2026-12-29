@@ -181,7 +181,12 @@ async function checkSeedDragging(page, sport) {
         records.delete(sport); result = { deleted: true };
       } else if (url.pathname === "/api/prediction" || url.pathname.endsWith("/bracket")) {
         result = record || { message: "No prediction" }; status = record ? 200 : 404;
-        if (url.pathname.endsWith("/bracket")) assert.equal(request.headers().authorization, undefined);
+        if (url.pathname.endsWith("/bracket")) {
+          assert.equal(request.headers().authorization, undefined);
+          if (record) result = { ...record, pickResults: {
+            [sport === "nba" ? "West" : "AFC"]: { "div-1": true, "div-2": false },
+          } };
+        }
       } else if (url.pathname === "/api/leaderboard") {
         assert.equal(request.headers().authorization, undefined);
         result = { season: sport === "nba" ? 2027 : 2026, entries: record ? [{ leaderboardName: "JakeH", superBowl: record.picks.superBowl,
@@ -694,6 +699,8 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await final.locator(".selected .team-name").getAttribute("title"), picks.superBowl);
       assert.doesNotMatch(await owner.page.locator(".public-bracket-dialog").innerText(), /public bracket/i);
       assert.doesNotMatch(await owner.page.locator("#public-bracket-status").textContent(), /Saved/);
+      assert.equal(await owner.page.locator('.public-team-pick .pick-check[data-result="correct"]').count(), 1);
+      assert.equal(await owner.page.locator('.public-team-pick .pick-check[data-result="incorrect"]').textContent(), "×");
       const names = owner.page.locator(".public-team-pick .team-name");
       assert.ok(await names.count() > 0);
       for (const width of [1081, 1440, 1152, 320, 390]) {
