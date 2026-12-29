@@ -39,9 +39,9 @@ if (dialogs) {
       <dialog class="account-dialog public-bracket-dialog" id="public-bracket-dialog" aria-labelledby="public-bracket-title">
         <div class="dialog-heading">
           <h2 id="public-bracket-title">Saved bracket</h2>
+          <p class="public-bracket-status" id="public-bracket-status" role="status" aria-live="polite"></p>
           <button class="dialog-close" id="close-public-bracket" type="button" aria-label="Close public bracket">×</button>
         </div>
-        <p class="public-bracket-status" id="public-bracket-status" role="status" aria-live="polite"></p>
         <div id="public-bracket-content"></div>
       </dialog>
     ` : ""}

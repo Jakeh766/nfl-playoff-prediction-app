@@ -615,7 +615,7 @@ async function checkSeedDragging(page, sport) {
     for (const signedIn of [false, true]) {
       const visitor = await boot(signedIn, false, {}, "Other Player");
       await visitor.page.goto(`${origin}/leaderboard.html?player=JakeH`, { waitUntil: "networkidle" });
-      await visitor.page.locator("#public-bracket-content .public-champion").waitFor();
+      await visitor.page.locator("#public-bracket-content .public-final").waitFor();
       assert.equal(await visitor.page.evaluate(() => state.signedIn), signedIn);
       assert.equal(await visitor.page.locator("#public-bracket-content .saved-card-actions button").count(), 0);
       await visitor.context.close();
@@ -684,7 +684,7 @@ async function checkSeedDragging(page, sport) {
     const owner = await boot(true, false);
     for (const sport of ["nfl", "nba"]) {
       await owner.page.goto(`${origin}/leaderboard.html?player=JakeH${sport === "nba" ? "&sport=nba" : ""}`, { waitUntil: "networkidle" });
-      await owner.page.locator("#public-bracket-content .public-champion").waitFor();
+      await owner.page.locator("#public-bracket-content .public-final").waitFor();
       const sides = sport === "nba" ? ["West", "East"] : ["AFC", "NFC"];
       const picks = records.get(sport).picks;
       const final = owner.page.locator(".public-final");
@@ -693,6 +693,7 @@ async function checkSeedDragging(page, sport) {
         sides.map(side => picks[side].conf));
       assert.equal(await final.locator(".selected .team-name").getAttribute("title"), picks.superBowl);
       assert.doesNotMatch(await owner.page.locator(".public-bracket-dialog").innerText(), /public bracket/i);
+      assert.doesNotMatch(await owner.page.locator("#public-bracket-status").textContent(), /Saved/);
       const names = owner.page.locator(".public-team-pick .team-name");
       assert.ok(await names.count() > 0);
       for (const width of [1081, 1440, 1152, 320, 390]) {
@@ -700,6 +701,7 @@ async function checkSeedDragging(page, sport) {
         const dialog = owner.page.locator(".public-bracket-dialog");
         assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
         const [left, right] = sides.map(side => owner.page.locator(`#public-${side}`));
+        assert.equal(await dialog.locator(".public-champion").isVisible(), width > 1150);
         const center = await final.boundingBox();
         if (width > 1150) {
           assert.ok((await left.boundingBox()).x < center.x && center.x < (await right.boundingBox()).x);
@@ -771,7 +773,7 @@ async function checkSeedDragging(page, sport) {
     for (const profile of profiles) {
       const target = await boot(true, profile.native, profile.device);
       await target.page.goto(`${origin}/leaderboard.html?player=JakeH`, { waitUntil: "networkidle" });
-      await target.page.locator("#public-bracket-content .public-champion").waitFor();
+      await target.page.locator("#public-bracket-content .public-final").waitFor();
       await target.page.evaluate(({ noFiles, noCanShare, noFonts }) => {
         window.disableImageSharing = Boolean(noFiles);
         if (noCanShare) navigator.canShare = undefined;

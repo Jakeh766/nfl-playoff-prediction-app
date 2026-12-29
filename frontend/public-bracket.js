@@ -15,6 +15,7 @@ function createPublicTeamPick(team, selected) {
   const name = document.createElement("strong");
   name.className = "team-name";
   name.textContent = team ? getTeamNickname(team.name) : "TBD";
+  if (name.textContent.length > 10) name.classList.add("long-name");
   if (team) name.title = team.name;
 
   const check = document.createElement("span");
@@ -122,12 +123,13 @@ function createPublicFinal(bracket) {
     label.className = "final-conference";
     label.textContent = conference;
     pick.prepend(label);
+    if (name && name === winner) pick.setAttribute("aria-label", `Champion pick: ${name}`);
     matchup.appendChild(pick);
   }
   const champion = document.createElement("div");
   champion.className = "public-champion";
   const kicker = document.createElement("span");
-  kicker.textContent = "Champion pick";
+  kicker.textContent = "Champion";
   champion.appendChild(kicker);
   if (winner) champion.appendChild(createTeamLogo(winner, "champion-logo"));
   const name = document.createElement("strong");
@@ -167,16 +169,9 @@ function renderPublicBracket(bracket, scoringMode = "classic") {
   elements.publicBracketContent.innerHTML = "";
   const score = scoringMode === "vegas" ? bracket.vegasScore || {} : bracket.score || {};
   const scoreLabel = scoringMode === "vegas" ? "Upset Edge" : "Classic";
-  const savedAt = bracket.savedAt
-    ? ` · Saved ${new Intl.DateTimeFormat(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }).format(new Date(bracket.savedAt))}`
-    : "";
   elements.publicBracketStatus.textContent = scoringMode === "vegas"
-    ? `${scoreLabel}: ${formatLeaderboardScore(score.total, 2)} points${savedAt}`
-    : `${scoreLabel}: ${formatLeaderboardScore(score.total)} / ${CLASSIC_MAXIMUM}${savedAt}`;
+    ? `${scoreLabel}: ${formatLeaderboardScore(score.total, 2)} points`
+    : `${scoreLabel}: ${formatLeaderboardScore(score.total)} / ${CLASSIC_MAXIMUM}`;
 
   elements.publicBracketContent.appendChild(createPublicBracketGrid(bracket));
   const actions = document.createElement("div");
