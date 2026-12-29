@@ -329,6 +329,46 @@ class AdminTests(unittest.TestCase):
             self.assertNotIn("exportRetryAt", ready)
             self.assertNotIn("exportIssue", ready)
 
+    def test_complete_traffic_avoids_repeat_exports_until_utc_rollover(self):
+        midnight = int(admin.datetime(2026, 12, 29, tzinfo=admin.timezone.utc).timestamp())
+        start, end = date(2026, 12, 1), date(2026, 12, 28)
+        adapter = Mock(return_value={"exportAsOf": "2026-12-29T00:15:00+00:00", "metrics": [{"value": 8}]})
+        with patch.object(admin, "settings", return_value={}), patch.dict(admin.PROVIDERS, goatcounter=adapter), \
+                patch.object(admin.time, "time", return_value=midnight + 3600) as clock:
+            admin.cached_report("goatcounter", start, end)
+            clock.return_value = midnight + 86399
+            self.assertTrue(admin.cached_report("goatcounter", start, end)["cached"])
+            adapter.assert_called_once()
+            clock.return_value += 1
+            self.assertFalse(admin.cached_report("goatcounter", start, end)["cached"])
+            self.assertEqual(adapter.call_count, 2)
+
+    def test_current_partial_and_recently_closed_ranges_keep_short_cache(self):
+        now = int(admin.datetime(2026, 12, 29, 12, tzinfo=admin.timezone.utc).timestamp())
+        for snapshot, partial in [("2026-12-28T23:30:00Z", False), ("2026-12-29T00:14:59Z", False),
+                                  ("2026-12-29T11:00:00Z", True)]:
+            adapter = Mock(return_value={"exportAsOf": snapshot, "partialRange": partial})
+            self.cache.items.clear()
+            with patch.object(admin, "settings", return_value={}), patch.dict(admin.PROVIDERS, goatcounter=adapter), \
+                    patch.object(admin.time, "time", return_value=now):
+                admin.cached_report("goatcounter", date(2026, 12, 1), date(2026, 12, 28))
+                self.assertEqual(next(iter(self.cache.items.values()))["freshUntil"], now + 900)
+
+    def test_previous_full_report_beats_shorter_coverage_and_keeps_retry(self):
+        retry = (admin.datetime.now(admin.timezone.utc) + timedelta(minutes=10)).isoformat()
+        adapter = Mock(side_effect=[{"metrics": [{"value": 8}]},
+                                    {"metrics": [{"value": 5}], "stale": True, "coveredThrough": "2026-12-27",
+                                     "partialRange": True, "exportRetryAt": retry, "exportIssue": "HTTP 404"}])
+        with patch.object(admin, "settings", return_value={}), patch.dict(admin.PROVIDERS, goatcounter=adapter):
+            start, end = date(2026, 12, 1), date(2026, 12, 28)
+            first = admin.cached_report("goatcounter", start, end)
+            next(iter(self.cache.items.values()))["freshUntil"] = 0
+            stale = admin.cached_report("goatcounter", start, end)
+            self.assertEqual(stale["fetchedAt"], first["fetchedAt"])
+            self.assertEqual(stale["metrics"], first["metrics"])
+            self.assertEqual(stale["exportRetryAt"], retry)
+            self.assertNotIn("coveredThrough", stale)
+
     def test_pending_goatcounter_export_short_cache_hint_is_internal_and_admin_only(self):
         adapter = Mock(return_value={"metrics": [{"label": "Distinct visitors (GoatCounter sessions)",
                                                  "value": None}], "tables": [], "_cache_seconds": 30})

@@ -246,9 +246,11 @@ def goatcounter(config, start, end, *, preview_prefix=None):
     retry_at = sessions.pop("exportRetryAt", None)
     if available:
         first = traffic["collectedFrom"][:10]
-        last = traffic["asOf"][:10]
+        last = traffic.get("coveredThrough", traffic["asOf"][:10])
         coverage = {"trackingStart": first, "exportAsOf": traffic["asOf"],
                     "partialRange": str(start) < first or str(end) > last}
+        if "coveredThrough" in traffic:
+            coverage["coveredThrough"] = last
     elif settings.get("sessions_started_at"):
         coverage["trackingStart"] = goatcounter_sessions.timestamp(settings["sessions_started_at"]).date().isoformat()
         coverage["exportPending"] = cache_seconds < 900
@@ -256,8 +258,12 @@ def goatcounter(config, start, end, *, preview_prefix=None):
     if retry_at:
         coverage["exportRetryAt"] = retry_at
         coverage["exportIssue"] = sessions.pop("exportIssue")
+        if "exportAttemptedAt" in sessions:
+            coverage["exportAttemptedAt"] = sessions.pop("exportAttemptedAt")
         if available:
-            coverage.update(stale=True, message="Showing a previous export covering the selected dates.")
+            message = (f"Traffic totals cover {max(str(start), first)} through {last} UTC only. Later dates are pending."
+                       if "coveredThrough" in coverage else "Showing a previous export covering the selected dates.")
+            coverage.update(stale=True, message=message)
     coverage_note = sessions["note"]
     sessions["note"] = "Cookieless short-lived estimate, not permanent people." if sessions["value"] is not None else "Individual pageviews coverage required; see definitions and coverage."
     metrics = [sessions,
@@ -269,7 +275,7 @@ def goatcounter(config, start, end, *, preview_prefix=None):
         daily, cumulative = [], 0
         for i in range((end - start).days + 1):
             day = str(start + timedelta(days=i))
-            measured = traffic["collectedFrom"][:10] <= day <= traffic["asOf"][:10]
+            measured = first <= day <= last
             counts = traffic["daily"].get(day, {"sessions": 0, "pageviews": 0}) if measured else {"sessions": None, "pageviews": None}
             cumulative += counts["pageviews"] or 0
             daily.append({"day": day, **counts, "cumulative": cumulative if measured else None})
