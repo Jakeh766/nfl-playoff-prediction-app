@@ -192,7 +192,7 @@ const elements = {
   stepReview: document.querySelector("#step-review"),
   editSeeds: document.querySelector("#edit-seeds"),
   pickProgress: document.querySelector("#pick-progress"),
-  reviewSummary: document.querySelector("#review-summary"),
+  reviewStep: document.querySelector("#review-step"),
   kickoffCountdown: document.querySelector("#kickoff-countdown"),
   kickoffCountdownLabel: document.querySelector("#kickoff-countdown-label"),
   kickoffLockTime: document.querySelector("#kickoff-lock-time"),

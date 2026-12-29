@@ -181,7 +181,12 @@ async function checkSeedDragging(page, sport) {
         records.delete(sport); result = { deleted: true };
       } else if (url.pathname === "/api/prediction" || url.pathname.endsWith("/bracket")) {
         result = record || { message: "No prediction" }; status = record ? 200 : 404;
-        if (url.pathname.endsWith("/bracket")) assert.equal(request.headers().authorization, undefined);
+        if (url.pathname.endsWith("/bracket")) {
+          assert.equal(request.headers().authorization, undefined);
+          if (record) result = { ...record, pickResults: {
+            [sport === "nba" ? "West" : "AFC"]: { "div-1": true, "div-2": false },
+          } };
+        }
       } else if (url.pathname === "/api/leaderboard") {
         assert.equal(request.headers().authorization, undefined);
         result = { season: sport === "nba" ? 2027 : 2026, entries: record ? [{ leaderboardName: "JakeH", superBowl: record.picks.superBowl,
@@ -209,8 +214,10 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, name);
       await page.screenshot({ path: path.join(output, `site-${name}-mobile.png`), animations: "disabled" });
       if (name === "groups") {
-        await page.locator(".group-add summary").click();
-        await page.locator("#join-group").click();
+        assert.equal(await page.locator(".group-add summary").isVisible(), false);
+        await page.locator("#first-create-group").click();
+        await page.locator("#cancel-group").click();
+        await page.locator("#first-join-group").click();
         await page.locator("#cancel-group").click();
       }
       await page.emulateMedia({ colorScheme: "light" });
@@ -240,7 +247,7 @@ async function checkSeedDragging(page, sport) {
     await guest.page.getByRole("option").first().click();
     const division = await guest.page.evaluate(() => state.divisionWinners.AFC.North);
     assert.ok(division);
-    assert.equal(await guest.page.locator("#draft-status").textContent(), "Draft saved in this tab");
+    assert.equal(await guest.page.locator("#draft-status").textContent(), "Draft saved");
     for (const i of [1, 2, 3]) {
       await guest.page.locator("#afc-seeds .division-combobox").nth(i).click();
       await guest.page.getByRole("option").first().click();
@@ -361,7 +368,7 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await page.evaluate(() => state.seeds[CONFERENCES[0]][0]), original.seeds[1]);
       await page.locator("#undo-pick").click();
       assert.deepEqual(await page.evaluate(() => state.picks), original.picks);
-      assert.equal(await page.locator("#draft-status").textContent(), "Draft saved on this device");
+      assert.equal(await page.locator("#draft-status").textContent(), "Draft saved");
       const draft = await page.evaluate(() => editablePrediction());
       await page.reload({ waitUntil: "networkidle" });
       assert.equal(await page.locator(".seed-row.has-team").count(), 0);
@@ -377,7 +384,7 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await page.locator("#saved-section, .saved-card").count(), 0);
       assert.equal(await page.locator("#save-state").textContent(), "Not saved yet");
       assert.equal(await page.locator("#share-bracket").isDisabled(), true);
-      assert.equal(await page.locator("#save-prediction").textContent(), "Save prediction");
+      assert.equal(await page.locator("#save-prediction").textContent(), "Save bracket");
       await page.locator("#save-prediction").click();
       await page.waitForFunction(() => document.querySelector("#share-bracket").disabled === false);
       assert.equal(await page.locator("#toast").textContent(), "Prediction saved");
@@ -613,9 +620,9 @@ async function checkSeedDragging(page, sport) {
     for (const signedIn of [false, true]) {
       const visitor = await boot(signedIn, false, {}, "Other Player");
       await visitor.page.goto(`${origin}/leaderboard.html?player=JakeH`, { waitUntil: "networkidle" });
-      await visitor.page.locator("#public-bracket-content .public-champion").waitFor();
+      await visitor.page.locator("#public-bracket-content .public-final").waitFor();
       assert.equal(await visitor.page.evaluate(() => state.signedIn), signedIn);
-      assert.equal(await visitor.page.locator("#public-bracket-content button").count(), 0);
+      assert.equal(await visitor.page.locator("#public-bracket-content .saved-card-actions button").count(), 0);
       await visitor.context.close();
     }
     const returning = await boot(true, false, { viewport: { width: 390, height: 844 }, colorScheme: "dark" });
@@ -635,9 +642,13 @@ async function checkSeedDragging(page, sport) {
       assert.equal(await home.locator("#home-memberships span").textContent(), "#1 of 1");
       assert.equal(await home.locator("#home-action").textContent(), "View my bracket");
       assert.equal(await home.locator("#leaderboard-body tr:first-child > *").count(), 3);
+      assert.equal(await home.locator("#home-rank").textContent(), "#1");
+      assert.equal(await home.locator("#home-points").textContent(), "172");
+      assert.equal(await home.locator("#home-projected").textContent(), "217.3");
+      assert.equal(await home.locator(".home-hero .play-guide").isVisible(), false);
       await home.screenshot({ path: path.join(output, `site-returning-${sport}.png`) });
       await home.locator("#home-action").click();
-      await home.locator("#review-summary").waitFor();
+      await home.locator("#champion-display:not(.empty)").waitFor();
       assert.equal(await home.evaluate(() => state.picks.superBowl), records.get(sport).picks.superBowl);
       await home.goto(start, { waitUntil: "networkidle" });
       await home.locator("#home-memberships a").click();
@@ -678,11 +689,36 @@ async function checkSeedDragging(page, sport) {
     const owner = await boot(true, false);
     for (const sport of ["nfl", "nba"]) {
       await owner.page.goto(`${origin}/leaderboard.html?player=JakeH${sport === "nba" ? "&sport=nba" : ""}`, { waitUntil: "networkidle" });
-      await owner.page.locator("#public-bracket-content .public-champion").waitFor();
+      await owner.page.locator("#public-bracket-content .public-final").waitFor();
+      const sides = sport === "nba" ? ["West", "East"] : ["AFC", "NFC"];
+      const picks = records.get(sport).picks;
+      const final = owner.page.locator(".public-final");
+      assert.equal(await final.locator("h3").textContent(), sport === "nba" ? "NBA Finals" : "Super Bowl");
+      assert.deepEqual(await final.locator(".team-name").evaluateAll(nodes => nodes.map(n => n.title)),
+        sides.map(side => picks[side].conf));
+      assert.equal(await final.locator(".selected .team-name").getAttribute("title"), picks.superBowl);
+      assert.doesNotMatch(await owner.page.locator(".public-bracket-dialog").innerText(), /public bracket/i);
+      assert.doesNotMatch(await owner.page.locator("#public-bracket-status").textContent(), /Saved/);
+      assert.equal(await owner.page.locator('.public-team-pick .pick-check[data-result="correct"]').count(), 1);
+      assert.equal(await owner.page.locator('.public-team-pick .pick-check[data-result="incorrect"]').textContent(), "×");
       const names = owner.page.locator(".public-team-pick .team-name");
       assert.ok(await names.count() > 0);
-      for (const width of [1081, 1440, 390]) {
+      for (const width of [1081, 1440, 1152, 320, 390]) {
         await owner.page.setViewportSize({ width, height: 1000 });
+        const dialog = owner.page.locator(".public-bracket-dialog");
+        assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+        const [left, right] = sides.map(side => owner.page.locator(`#public-${side}`));
+        assert.equal(await dialog.locator(".public-champion").isVisible(), width > 1150);
+        const center = await final.boundingBox();
+        if (width > 1150) {
+          assert.ok((await left.boundingBox()).x < center.x && center.x < (await right.boundingBox()).x);
+        } else {
+          for (const [i, panel] of [left, right].entries()) {
+            await owner.page.locator(".public-conference-controls button").nth(i).click();
+            assert.ok(await panel.isVisible() && center.y < (await panel.boundingBox()).y);
+            assert.equal(await final.locator(".team-name:visible").count(), 2);
+          }
+        }
         assert.ok(await names.evaluateAll(nodes => nodes.every(node =>
           node.textContent === (node.title.endsWith("Trail Blazers") ? "Trail Blazers" : node.title.split(" ").at(-1))
           && node.scrollWidth <= node.clientWidth)));
@@ -744,7 +780,7 @@ async function checkSeedDragging(page, sport) {
     for (const profile of profiles) {
       const target = await boot(true, profile.native, profile.device);
       await target.page.goto(`${origin}/leaderboard.html?player=JakeH`, { waitUntil: "networkidle" });
-      await target.page.locator("#public-bracket-content .public-champion").waitFor();
+      await target.page.locator("#public-bracket-content .public-final").waitFor();
       await target.page.evaluate(({ noFiles, noCanShare, noFonts }) => {
         window.disableImageSharing = Boolean(noFiles);
         if (noCanShare) navigator.canShare = undefined;
