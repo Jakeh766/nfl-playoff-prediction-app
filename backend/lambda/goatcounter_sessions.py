@@ -132,6 +132,9 @@ EXPORT_FAILURES = {
     "create": "The export request failed before an ID could be read.",
     "save": "The dashboard could not save the new export ID.",
     "interrupted": "No response was saved for this export reservation.",
+    "http_404_html": "Starting the GoatCounter export returned HTTP 404 (HTML response).",
+    "http_404_json": "Starting the GoatCounter export returned HTTP 404 (JSON response).",
+    "http_404_quota": "Starting the GoatCounter export returned HTTP 404 with no requests left in the rate limit window.",
 }
 
 
@@ -164,6 +167,31 @@ def record_failure(table, key, deadline, code, retry_at):
     return retry_at
 
 
+def rejection_retry_at(error, item, deadline):
+    """Schedule a new reservation only after a definite creation rejection."""
+    headers = error.headers or {}
+    if error.code == 404:
+        # The POST targets the collection, not an existing ID. A transient
+        # route failure can clear quickly. Bound retries across all readers
+        # using the prior slot's diagnostic, not a per-Lambda counter.
+        if str(item.get("exportFailure", "")).startswith("http_404"):
+            return deadline
+    elif error.code != 429 or "Retry-After" not in headers:
+        return deadline
+
+    delays = []
+    if "Retry-After" in headers:
+        delays.append(headers["Retry-After"])
+    if headers.get("X-Rate-Limit-Remaining") == "0":
+        # The request may have passed through GoatCounter's limiter before
+        # the error. Without a usable reset or retry time, keep the full hold.
+        delays.append(headers.get("X-Rate-Limit-Reset", headers.get("Retry-After", "")))
+    if any(not re.fullmatch(r"[0-9]{1,4}", value) for value in delays):
+        return deadline
+    wait = max(60, max(map(int, delays), default=0) + 5)
+    return min(deadline, int(time.time()) + wait)
+
+
 def create_export(table, key, item, now, request):
     deadline = now + EXPORT_INTERVAL
     retry_at = deadline
@@ -171,12 +199,17 @@ def create_export(table, key, item, now, request):
         result = request("export", body={"format": "csv", "start_from_hit_id": 0})
     except HTTPError as error:
         code = f"http_{int(error.code)}"
-        # Only a definite rejection with a documented reset can shorten
-        # the reservation. Never replay a possibly accepted POST.
-        if error.code == 429:
-            delay = (error.headers or {}).get("Retry-After", "")
-            if re.fullmatch(r"[0-9]{1,4}", delay):
-                retry_at = min(deadline, int(time.time()) + max(60, int(delay) + 5))
+        if error.code == 404:
+            # Keep only fixed categories. Never store response text or raw headers.
+            headers = error.headers or {}
+            media = headers.get("Content-Type", "").partition(";")[0].strip().lower()
+            if headers.get("X-Rate-Limit-Remaining") == "0":
+                code = "http_404_quota"
+            elif media == "text/html":
+                code = "http_404_html"
+            elif media == "application/json":
+                code = "http_404_json"
+        retry_at = rejection_retry_at(error, item, deadline)
     except Exception as error:
         cause = error.reason if isinstance(error, URLError) else error
         code = "timeout" if isinstance(cause, TimeoutError) else "create"

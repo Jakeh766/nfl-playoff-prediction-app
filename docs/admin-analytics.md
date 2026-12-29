@@ -373,12 +373,20 @@ first write succeeded but its acknowledgment was lost, the backend reads back
 the saved pair. If storage remains unavailable, the caller can still use the
 ID it received directly from GoatCounter.
 
-The creation request has a seven-second socket timeout and is never replayed.
+Each reservation sends one creation request with a seven-second socket timeout.
 The next slot starts an hour plus five seconds after a successful response.
-An uncertain outcome keeps the full reservation. Only an explicit HTTP 429
-with a numeric Retry-After can shorten it, with five seconds of padding and a
-one-minute minimum. Reads retain their four-second timeout and one bounded
-retry for transient errors. Requests are paced at four per second per report.
+An uncertain outcome keeps the full reservation. The first HTTP 404 when
+starting an export allows one shared retry after a minute. Consecutive 404s
+return to the hourly schedule. A 404 when checking or downloading an existing
+export never opens a creation slot. The dashboard distinguishes HTML and JSON
+404 responses and flags exhausted quota without storing raw headers or bodies.
+
+HTTP 429 requires a numeric Retry-After to shorten the wait. For both 404 and
+429 the backend considers Retry-After and an exhausted quota's X-Rate-Limit-Reset,
+adding five seconds to the longer delay with a one-minute minimum. An exhausted
+quota without usable timing information keeps the full reservation. Reads
+retain their four-second timeout and one bounded retry for transient errors.
+Requests are paced at four per second per report.
 
 If a new ID cannot be saved, the dashboard schedules its next attempt for
 the next allowed time. It can re-read the prior export for complete UTC days
