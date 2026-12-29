@@ -12,7 +12,7 @@ import sys
 from threading import Lock
 import types
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).parent / "lambda"))
@@ -193,7 +193,11 @@ class SessionTests(unittest.TestCase):
 
     def setUp(self):
         self.cache = ExportCache()
+        self.opener = MagicMock()
+        self.auth_response = self.opener.open.return_value.__enter__.return_value
+        self.auth_response.status = 200
         self.patchers = [patch.dict(os.environ, {"ENVIRONMENT": "dev", "ADMIN_ANALYTICS_CACHE_TABLE": "dev-cache"}),
+            patch.object(providers, "build_opener", return_value=self.opener),
             patch.object(sessions.boto3, "resource", return_value=types.SimpleNamespace(Table=lambda _name: self.cache)),
             patch.object(sessions.time, "time", return_value=NOW)]
         for patcher in self.patchers:
@@ -352,6 +356,80 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.cache.item["exportFailure"], "save")
         self.assertNotIn("PRIVATE", json.dumps([later, self.cache.writes]))
         self.assertEqual(sum(c.args[0] == "export" for c in request.call_args_list), 1)
+
+    def test_first_authenticated_call_404_cannot_consume_the_hourly_post(self):
+        # Reproduce the rolling last_used_at failure described in GoatCounter
+        # #948. Any authenticated call can be first, including the export POST.
+        config = {"goatcounter": {**SETTINGS, "token": "PRIVATE"}}
+        calls = []
+        def transport(request, timeout):
+            suffix = request.full_url.split("/api/v0/")[1]
+            calls.append((request.get_method(), suffix))
+            self.assertEqual(request.get_header("Authorization"), "Bearer PRIVATE")
+            if len(calls) == 1:
+                raise HTTPError(request.full_url, 404, "PRIVATE", {"X-Rate-Limit-Remaining": "3"}, None)
+            if suffix == "me":
+                self.assertEqual(timeout, 2)
+                return self.opener.open.return_value
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.status = 200
+            body = json.loads(request.data) if request.data else None
+            data = self.request(suffix, body, suffix.endswith("/download"))
+            response.read.return_value = data if isinstance(data, bytes) else json.dumps(data).encode()
+            return response
+        self.opener.open.side_effect = transport
+        with patch.object(sessions.time, "sleep"):
+            report = providers.goatcounter(config, START, END)
+            other = providers.goatcounter(config, END, END)
+        self.assertEqual(calls, [("GET", "me"), ("GET", "me"), ("POST", "export"),
+                                 ("GET", "export/123"), ("GET", "export/123/download"),
+                                 ("GET", "export/123"), ("GET", "export/123/download")])
+        self.assertEqual(report["metrics"][1]["value"], 2)
+        self.assertIn("HTTP 404, then succeeded", report["note"])
+        self.assertNotIn("HTTP 404", other["note"])
+        self.assertNotIn("exportRetryAt", report)
+        self.assertNotIn("PRIVATE", json.dumps([report, other, self.cache.writes]))
+        self.auth_response.read.assert_not_called()
+
+    def test_failed_auth_check_sends_no_post_and_has_its_own_short_hold(self):
+        config = {"goatcounter": {**SETTINGS, "token": "PRIVATE"}}
+        for status, headers, expected_checks, delay in [
+                (404, {}, 2, 60), (401, {}, 1, 60), (403, {}, 1, 60),
+                (429, {"Retry-After": "180"}, 1, 185),
+                (404, {"X-Rate-Limit-Remaining": "0", "X-Rate-Limit-Reset": "120"}, 1, 125),
+                (None, {}, 1, 60)]:
+            with self.subTest(status=status, headers=headers):
+                self.cache.item.clear()
+                self.opener.open.reset_mock()
+                self.opener.open.side_effect = (HTTPError("https://private.example", status, "PRIVATE", headers, None)
+                                                if status else TimeoutError("PRIVATE"))
+                with patch.object(providers, "http_json", return_value={"total": 40, "hits": []}) as reads:
+                    report = providers.goatcounter(config, START, END)
+                    other = providers.goatcounter(config, END, END)
+                self.assertEqual(self.opener.open.call_count, expected_checks)
+                self.assertTrue(all("/stats/" in call.args[0] for call in reads.call_args_list))
+                self.assertIn("No export request was sent", report["exportIssue"])
+                self.assertEqual(report["exportIssue"], other["exportIssue"])
+                self.assertEqual(sessions.timestamp(report["exportRetryAt"]).timestamp(), NOW + delay)
+                if status in (401, 403, 429) or "X-Rate-Limit-Remaining" in headers:
+                    reads.assert_not_called()
+                    self.assertTrue(all(m["value"] is None for m in report["metrics"]))
+                else:
+                    self.assertEqual(report["metrics"][-1]["value"], 40)
+                self.assertNotIn("PRIVATE", json.dumps([report, other, self.cache.writes]))
+
+    def test_cached_export_can_recover_first_read_404_without_new_post(self):
+        self.cache.item = {"exportId": 123, "snapshotAt": "2026-10-06T12:00:00Z", "nextExportAt": NOW + 120}
+        error = HTTPError("https://private.example", 404, "PRIVATE", {}, None)
+        with patch.object(providers, "http_json", side_effect=[error, self.request("export/123")]) as reads, \
+                patch.object(providers, "http_export", return_value=export([row(), row()])):
+            report = providers.goatcounter({"goatcounter": {**SETTINGS, "token": "test"}}, START, END)
+        self.opener.open.assert_not_called()
+        self.assertEqual(reads.call_count, 2)
+        self.assertTrue(all(c.args[0].endswith("/export/123") for c in reads.call_args_list))
+        self.assertEqual(report["metrics"][1]["value"], 2)
+        self.assertFalse(self.cache.writes)
 
     def test_create_404_schedules_one_shared_retry_and_recovers(self):
         # Exercise the real adapter path, including per-page fallback. No

@@ -43,6 +43,16 @@ def http_json(url, token, body=None, *, timeout=4):
         return json.loads(data)
 
 
+def check_goatcounter_auth(url, token):
+    # /me can include account and token details. Only check the response
+    # status, without reading the body or following redirects.
+    request = Request(url, headers={"Authorization": f"Bearer {token}",
+                                    "Content-Type": "application/json", "Accept": "application/json"})
+    with build_opener(NoRedirect).open(request, timeout=2) as result:
+        if result.status != 200:
+            raise ValueError("Unexpected GoatCounter authentication response")
+
+
 def http_export(url, token):
     request = Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/gzip"})
     with build_opener(NoRedirect).open(request, timeout=4) as result:
@@ -206,7 +216,9 @@ def goatcounter(config, start, end, *, preview_prefix=None):
     # GoatCounter permits four requests per second. Three populated pages need
     # five requests; bound the burst even when independent calls run in parallel.
     starts, lock = deque(maxlen=4), Lock()
+    auth_recovered = False
     def api_request(suffix, body=None, binary=False):
+        nonlocal auth_recovered
         for attempt in range(2):
             with lock:
                 if len(starts) == 4:
@@ -216,29 +228,55 @@ def goatcounter(config, start, end, *, preview_prefix=None):
                 starts.append(time.monotonic())
             try:
                 url = f"{base}/{suffix}"
+                if suffix == "me":
+                    check_goatcounter_auth(url, token)
+                    auth_recovered = bool(attempt)
+                    return
                 if binary:
                     return http_export(url, token)
                 # The creation response is the only way to learn the ID.
-                # Allow extra time for it while leaving room for two reads
-                # inside the dashboard's 18-second request timeout.
                 return http_json(url, token, body, timeout=7) if body is not None else http_json(url, token)
             except HTTPError as error:
                 # POST must never be retried: a lost response may already have
                 # created an export and consumed the site's hourly quota.
-                if body is not None or error.code not in {429, 502, 503, 504} or attempt:
+                if body is not None or attempt:
+                    raise
+                if error.code == 404:
+                    # Auth can also be the first operation on a cached ID or
+                    # stats read. Retry only safe GETs, within the same budget.
+                    headers = error.headers or {}
+                    if "Retry-After" in headers or headers.get("X-Rate-Limit-Remaining") == "0":
+                        raise
+                    error.close()
+                    continue
+                if suffix == "me" or error.code not in {429, 502, 503, 504}:
                     raise
             except (TimeoutError, ConnectionError, URLError):
-                if body is not None or attempt:
+                if body is not None or suffix == "me" or attempt:
                     raise
             # One bounded retry also handles other reports sharing the quota.
             # Never expose the upstream body, URL, or Authorization header.
             time.sleep(1.05)
     def request(suffix):
         return api_request(f"stats/{suffix}")
+    def export_request(suffix, body=None, binary=False):
+        if body is not None:
+            # GoatCounter #948: refreshing last_used_at can fail the first
+            # authenticated request of the day. Its export limiter runs before
+            # auth, so let a cheap GET encounter this problem instead. Only
+            # the winner of the shared reservation gets here.
+            try:
+                api_request("me")
+            except Exception as error:
+                raise goatcounter_sessions.ExportCheckFailed() from error
+        return api_request(suffix, body, binary)
     # The export supplies every primary metric. An unrelated stats failure
     # must never discard a usable export or consume quota on the happy path.
     sessions, cache_seconds, traffic = goatcounter_sessions.report(
-        settings, start, end, api_request, include_traffic=True, environment=environment)
+        settings, start, end, export_request, include_traffic=True, environment=environment)
+    if auth_recovered:
+        sessions["note"] += " The GoatCounter authentication check returned HTTP 404, then succeeded before export creation."
+    pause_reads = sessions.pop("pauseReads", False)
     sessions["label"] = "Distinct visitors / sessions"
     # A cookieless visitor estimate is the session count, not a second person ID.
     available = traffic is not None
@@ -287,7 +325,7 @@ def goatcounter(config, start, end, *, preview_prefix=None):
                                 [{"page": page, "pageviews": count} for page, count in sorted(traffic["pages"].items(), key=lambda pair: -pair[1])]))
     # Standard stats remain useful when export coverage is absent, but must not
     # be labelled raw pageviews or site-wide distinct sessions.
-    if not available:
+    if not available and not pause_reads:
         # Only paginated endpoints accept limit; /stats/total rejects it with 400.
         with ThreadPoolExecutor(max_workers=2) as executor:
             totals, hits = list(executor.map(request,
