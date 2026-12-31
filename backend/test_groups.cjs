@@ -1022,12 +1022,15 @@ test('commissioners cannot leave; regular members leave and return to the direct
   const { context, node } = boot();
   for (const [key, id] of Object.entries({ confirmLeaveGroup: '#confirm',
     leaveGroupMessage: '#message', leaveGroupDialog: '#dialog' })) context.elements[key] = node(id);
-  context.leaveGroupPending = false; context.leaveGroupId = 'g';
+  context.elements.leaveGroupTitle = node('#title');
+  context.elements.leaveGroupDescription = node('#description');
   await context.openLeaveGroupDialog(context.state.groups[0]);
   assert.equal(node('#dialog').open, undefined);
   await context.submitLeaveGroup({ preventDefault() {} });
   assert.equal(context.requests.length, 0);
   context.state.groups[0].isCommissioner = false;
+  await context.openLeaveGroupDialog(context.state.groups[0]);
+  assert.equal(node('#dialog').open, true);
   context.state.groupSummaries.g = board();
   await context.submitLeaveGroup({ preventDefault() {} });
   assert.equal(context.requests[0][0], '/api/groups/g/membership');
@@ -1042,7 +1045,9 @@ test('deleting still requires commissioner and matching confirmation, then retur
   const { context, node } = boot();
   for (const [key, id] of Object.entries({ confirmDeleteGroup: '#confirm', deleteGroupConfirmation: '#confirmation',
     deleteGroupMessage: '#message', deleteGroupDialog: '#dialog', deleteGroupConfirmationName: '#confirmation-name' })) context.elements[key] = node(id);
-  context.deleteGroupPending = false; context.deleteGroupId = 'g'; node('#confirmation-name').textContent = 'Crew';
+  context.elements.deleteGroupName = node('#name');
+  context.openDeleteGroupDialog(context.state.groups[0]);
+  assert.equal(node('#dialog').open, true);
   node('#confirmation').value = 'wrong';
   await context.submitDeleteGroup({ preventDefault() {} });
   assert.equal(context.requests.length, 0);

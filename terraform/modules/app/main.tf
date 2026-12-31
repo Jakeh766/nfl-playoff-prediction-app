@@ -54,6 +54,14 @@ locals {
       source       = "${var.frontend_dir}/groups.html"
       content_type = "text/html; charset=utf-8"
     }
+    "group-members.js" = {
+      source       = "${var.frontend_dir}/group-members.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "group-settings.js" = {
+      source       = "${var.frontend_dir}/group-settings.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
     "groups.js" = {
       source       = "${var.frontend_dir}/groups.js"
       content_type = "application/javascript; charset=utf-8"
@@ -140,6 +148,18 @@ locals {
     }
     "leaderboard.js" = {
       source       = "${var.frontend_dir}/leaderboard.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "editor-state.js" = {
+      source       = "${var.frontend_dir}/editor-state.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "seed-picker.js" = {
+      source       = "${var.frontend_dir}/seed-picker.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "bracket-view.js" = {
+      source       = "${var.frontend_dir}/bracket-view.js"
       content_type = "application/javascript; charset=utf-8"
     }
     "picks.js" = {

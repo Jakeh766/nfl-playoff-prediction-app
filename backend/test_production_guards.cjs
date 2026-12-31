@@ -15,7 +15,7 @@ function section(source, start, end) {
 
 const mode = section(app, "const LOCAL_PREVIEW =", "const LEADERBOARD_PROFILE_PREVIEW =");
 const visibility = section(app, "if (!TEST_MODE && elements.randomizeBracket)", "function createEmptyPicks()");
-const randomize = section(picks, "function randomizeBracket()", "function getConferenceGames(");
+const editorState = fs.readFileSync(path.join(__dirname, "../frontend/editor-state.js"), "utf8");
 
 function boot(environment, hostname, locked = false, sport = "nfl") {
   const classes = new Set();
@@ -31,7 +31,7 @@ function boot(environment, hostname, locked = false, sport = "nfl") {
     // Stop at the first attempted edit; guarded calls must never reach it.
     createEmptyDivisionWinners() { edits++; throw new Error("randomize attempted"); },
   });
-  vm.runInContext(mode + visibility + randomize, context);
+  vm.runInContext(mode + visibility + editorState + picks, context);
   return { classes, state, context, edits: () => edits };
 }
 

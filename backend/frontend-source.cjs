@@ -6,7 +6,7 @@ const read = name => fs.readFileSync(path.join(__dirname, "../frontend", name), 
 const files = {
   "app.js": ["teams.js", "app.js", "ui.js", "auth.js", "group-navigation.js", "api.js", "prediction-window.js"],
   "leaderboard.js": ["bracket.js", "public-bracket.js", "standings.js", "leaderboard-table.js", "leaderboard.js"],
-  "groups.js": ["group-actions.js", "groups.js"],
+  "groups.js": ["group-actions.js", "group-members.js", "group-settings.js", "groups.js"],
   "bootstrap.js": ["ui.js", "bootstrap.js"],
 };
 module.exports = name => (files[name] || [name]).map(read).join("\n");

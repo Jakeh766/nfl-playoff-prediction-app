@@ -21,7 +21,9 @@ except admin analytics.
 | `api.js` | Public/protected requests, sport overrides, expired-session handling | Main pages |
 | `group-navigation.js` | Membership count and Groups navigation | Main pages |
 | `group-actions.js` | Create/join group and private invitations | Home, Groups |
-| `groups.js` | Group directory, standings/history, commissioner settings and membership | Groups |
+| `groups.js` | Group directory, standings and history | Groups |
+| `group-members.js` | Member list, removal, commissioner transfer, and leaving | Groups |
+| `group-settings.js` | Settings panel, competition rules, invitations and deletion | Groups |
 | `prediction-window.js` | Lock state, local deadline and lock timer | Home, My Picks |
 | `bracket.js` | NFL reseeding and NBA fixed bracket rules shared by editable/public brackets | Home, My Picks, Leaderboard, Groups |
 | `standings.js` | Shared ranking, sorting, score formatting and season status | Home, My Picks, Leaderboard, Groups |
@@ -30,7 +32,10 @@ except admin analytics.
 | `leaderboard.js` | Public leaderboard fetching, page rendering and local fixtures | Home, Leaderboard |
 | `scoring.js` | Sport-specific scoring rules and examples | Scoring |
 | `admin-analytics.js` | Admin authentication and private reports | Admin analytics |
-| `picks.js` | Editable seeds/bracket and saved predictions | My Picks |
+| `picks.js` | Editor actions, navigation, and saving predictions | My Picks |
+| `editor-state.js` | Seed edits, validation, downstream winners and snapshot comparison | My Picks |
+| `seed-picker.js` | Seed menus, keyboard navigation, and drag controls | My Picks |
+| `bracket-view.js` | Editable game cards and championship rendering | My Picks |
 | `editor-history.js` | Undo, browser drafts and saved bracket recovery | My Picks |
 | `share-entry.js` | Small adapter that fetches public data and lazily loads sharing | Home, My Picks, Leaderboard, Groups |
 | `sharing.js` | Accessible preview dialog, native sharing, download, link copy | On demand |

@@ -37,7 +37,7 @@ class LoginFormTests(unittest.TestCase):
             for file in ("ui.js", "bootstrap.js"))
         cls.leaderboard_javascript = "\n".join((FRONTEND_DIR / file).read_text(encoding="utf-8")
             for file in ("bracket.js", "public-bracket.js", "standings.js", "leaderboard-table.js", "leaderboard.js"))
-        cls.groups_javascript = "\n".join((FRONTEND_DIR / file).read_text(encoding="utf-8") for file in ("group-actions.js", "groups.js"))
+        cls.groups_javascript = "\n".join((FRONTEND_DIR / file).read_text(encoding="utf-8") for file in ("group-actions.js", "group-members.js", "group-settings.js", "groups.js"))
         cls.picks_javascript = (FRONTEND_DIR / "picks.js").read_text(
             encoding="utf-8"
         )
