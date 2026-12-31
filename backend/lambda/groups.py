@@ -394,10 +394,6 @@ def update_group_settings(group_id: str, user_id: str, event: dict) -> dict:
     return public_group(updated, user_id, commissioner_id)
 
 
-def update_group_sports(group_id: str, user_id: str, event: dict) -> dict:
-    return update_group_settings(group_id, user_id, event)
-
-
 def join_group(user_id: str, event: dict) -> dict:
     body = parse_body(event)
     _group_name, normalized_name = normalize_group_name(body.get("groupName"))

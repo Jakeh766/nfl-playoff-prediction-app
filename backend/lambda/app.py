@@ -95,6 +95,55 @@ def handler(event, context):
         SPORT.reset(token)
 
 
+GROUP_ROUTE = re.compile(
+    r"/api/groups(?:/(?P<action>join|join-invite)"
+    rf"|/(?P<group_id>{groups.GROUP_ID_PATTERN.pattern})"
+    r"(?:/(?P<resource>leaderboard|invite|membership|commissioner|members(?:/(?P<member_id>[^/]{1,128}))?))?)?"
+)
+
+
+def handle_group_request(method, route, user_id, event):
+    group_id = route["group_id"]
+    resource = route["resource"] or route["action"]
+    try:
+        if not group_id:
+            if resource is None and method == "GET":
+                return response(200, groups.list_groups(user_id))
+            if method == "POST":
+                if resource == "join":
+                    return response(200, groups.join_group(user_id, event))
+                if resource == "join-invite":
+                    return response(200, groups.join_group_by_invite(user_id, event))
+                return response(201, groups.create_group(user_id, event))
+        elif route["member_id"] and method == "DELETE":
+            return response(200, groups.remove_group_member(group_id, user_id, unquote(route["member_id"])))
+        elif resource is None and method == "PATCH":
+            return response(200, groups.update_group_settings(group_id, user_id, event))
+        elif resource is None and method == "DELETE":
+            groups.delete_group(group_id, user_id)
+            return response(200, {"deleted": True})
+        elif resource == "members" and method == "GET":
+            return response(200, groups.list_group_members(group_id, user_id))
+        elif resource == "commissioner" and method == "POST":
+            return response(200, groups.transfer_group_commissioner(group_id, user_id, event))
+        elif resource == "membership" and method == "DELETE":
+            return response(200, groups.leave_group(group_id, user_id, event))
+        elif resource == "invite" and method in ("GET", "POST"):
+            invite = groups.get_group_invite if method == "GET" else groups.change_group_invite
+            return response(200, invite(group_id, user_id))
+        elif resource == "leaderboard" and method == "GET":
+            return response(200, groups.get_group_leaderboard(group_id, user_id))
+    except PermissionError as error:
+        return response(403, {"message": str(error)})
+    except ValueError as error:
+        if method == "GET" and resource != "invite":
+            raise
+        missing = resource == "invite" or (group_id and not resource and (
+            method == "DELETE" or str(error) == "Group not found"))
+        return response(404 if missing else 400, {"message": str(error)})
+    return response(404, {"message": "Not found"})
+
+
 def handle_request(event, context):
     del context
     method = event.get("requestContext", {}).get("http", {}).get("method")
@@ -131,162 +180,16 @@ def handle_request(event, context):
             return response(404, {"message": "Bracket not found"})
         return response(200, bracket)
 
-    group_leaderboard_match = re.fullmatch(
-        r"/api/groups/([0-9a-f-]{36})/leaderboard", path or ""
-    )
-    group_invite_match = re.fullmatch(
-        r"/api/groups/([0-9a-f-]{36})/invite", path or ""
-    )
-    group_members_match = re.fullmatch(
-        r"/api/groups/([0-9a-f-]{36})/members", path or ""
-    )
-    group_remove_match = re.fullmatch(r"/api/groups/([0-9a-f-]{36})/members/([^/]{1,128})", path or "")
-    group_membership_match = re.fullmatch(
-        r"/api/groups/([0-9a-f-]{36})/membership", path or ""
-    )
-    group_commissioner_match = re.fullmatch(r"/api/groups/([0-9a-f-]{36})/commissioner", path or "")
-    group_delete_match = re.fullmatch(r"/api/groups/([0-9a-f-]{36})", path or "")
-    if path not in (
-        "/api/prediction",
-        "/api/profile",
-        "/api/groups",
-        "/api/groups/join",
-        "/api/groups/join-invite",
-    ) and not any(
-        (
-            group_leaderboard_match,
-            group_invite_match,
-            group_members_match,
-            group_remove_match,
-            group_membership_match,
-            group_commissioner_match,
-            group_delete_match,
-        )
-    ):
+    group_match = GROUP_ROUTE.fullmatch(path or "")
+    if not group_match and path not in ("/api/prediction", "/api/profile"):
         return response(404, {"message": "Not found"})
 
     user_id = authenticated_user_id(event)
     if not user_id:
         return response(401, {"message": "Authentication required"})
 
-    if path == "/api/groups":
-        if method == "GET":
-            return response(200, groups.list_groups(user_id))
-        if method == "POST":
-            try:
-                return response(201, groups.create_group(user_id, event))
-            except ValueError as error:
-                return response(400, {"message": str(error)})
-        return response(404, {"message": "Not found"})
-
-    if path == "/api/groups/join":
-        if method == "POST":
-            try:
-                return response(200, groups.join_group(user_id, event))
-            except ValueError as error:
-                return response(400, {"message": str(error)})
-            except PermissionError as error:
-                return response(403, {"message": str(error)})
-        return response(404, {"message": "Not found"})
-
-    if path == "/api/groups/join-invite":
-        if method == "POST":
-            try:
-                return response(200, groups.join_group_by_invite(user_id, event))
-            except ValueError as error:
-                return response(400, {"message": str(error)})
-            except PermissionError as error:
-                return response(403, {"message": str(error)})
-        return response(404, {"message": "Not found"})
-
-    if group_remove_match:
-        if method != "DELETE":
-            return response(404, {"message": "Not found"})
-        try:
-            return response(200, groups.remove_group_member(group_remove_match.group(1), user_id,
-                                                     unquote(group_remove_match.group(2))))
-        except ValueError as error:
-            return response(400, {"message": str(error)})
-        except PermissionError as error:
-            return response(403, {"message": str(error)})
-
-    if group_delete_match:
-        if method == "PATCH":
-            try:
-                return response(200, groups.update_group_settings(group_delete_match.group(1), user_id, event))
-            except ValueError as error:
-                return response(400 if str(error) != "Group not found" else 404, {"message": str(error)})
-            except PermissionError as error:
-                return response(403, {"message": str(error)})
-        if method != "DELETE":
-            return response(404, {"message": "Not found"})
-        try:
-            groups.delete_group(group_delete_match.group(1), user_id)
-            return response(200, {"deleted": True})
-        except ValueError as error:
-            return response(404, {"message": str(error)})
-        except PermissionError as error:
-            return response(403, {"message": str(error)})
-
-    if group_members_match:
-        if method != "GET":
-            return response(404, {"message": "Not found"})
-        try:
-            return response(
-                200,
-                groups.list_group_members(group_members_match.group(1), user_id),
-            )
-        except PermissionError as error:
-            return response(403, {"message": str(error)})
-
-    if group_commissioner_match:
-        if method != "POST":
-            return response(404, {"message": "Not found"})
-        try:
-            return response(200, groups.transfer_group_commissioner(group_commissioner_match.group(1), user_id, event))
-        except ValueError as error:
-            return response(400, {"message": str(error)})
-        except PermissionError as error:
-            return response(403, {"message": str(error)})
-
-    if group_membership_match:
-        if method != "DELETE":
-            return response(404, {"message": "Not found"})
-        try:
-            return response(
-                200,
-                groups.leave_group(group_membership_match.group(1), user_id, event),
-            )
-        except ValueError as error:
-            return response(400, {"message": str(error)})
-        except PermissionError as error:
-            return response(403, {"message": str(error)})
-
-    if group_invite_match:
-        if method not in ("GET", "POST"):
-            return response(404, {"message": "Not found"})
-        try:
-            if method != "GET":
-                return response(200, groups.change_group_invite(group_invite_match.group(1), user_id))
-            return response(
-                200,
-                groups.get_group_invite(group_invite_match.group(1), user_id),
-            )
-        except PermissionError as error:
-            return response(403, {"message": str(error)})
-        except ValueError as error:
-            return response(404, {"message": str(error)})
-
-    if group_leaderboard_match:
-        if method != "GET":
-            return response(404, {"message": "Not found"})
-        try:
-            return response(
-                200,
-                groups.get_group_leaderboard(group_leaderboard_match.group(1), user_id),
-            )
-        except PermissionError as error:
-            return response(403, {"message": str(error)})
+    if group_match:
+        return handle_group_request(method, group_match, user_id, event)
 
     if path == "/api/profile":
         if method == "GET":

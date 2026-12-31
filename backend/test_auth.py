@@ -523,6 +523,17 @@ class LeaderboardProfileTests(unittest.TestCase):
 
 
 class PrivateGroupTests(unittest.TestCase):
+    def test_group_route_boundaries_and_methods(self):
+        base = "/api/groups/" + "a" * 36
+        for suffix in ("", "/members", "/members/player", "/leaderboard", "/membership", "/commissioner", "/invite"):
+            self.assertEqual(app.handler(event("GET", None, path=base + suffix), None)["statusCode"], 401)
+        for suffix in ("/", "a", "/members/", "/members/a/b", "/members/" + "a" * 129, "/invite/a", "/unknown"):
+            self.assertEqual(app.handler(event("GET", None, path=base + suffix), None)["statusCode"], 404)
+        for method, suffix in (("GET", "/members/player"), ("POST", "/leaderboard"), ("DELETE", "/members")):
+            self.assertEqual(app.handler(event(method, path=base + suffix), None)["statusCode"], 404)
+        for method in ("PATCH", "DELETE"):
+            self.assertEqual(app.handler(event(method, path=base), None)["statusCode"], 404)
+
     def test_settings_are_commissioner_only_and_password_is_never_returned(self):
         group_id = json.loads(self.create()["body"])["groupId"]
         self.join()

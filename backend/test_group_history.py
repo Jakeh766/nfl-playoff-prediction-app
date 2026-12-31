@@ -102,7 +102,7 @@ class GroupHistoryTests(unittest.TestCase):
         self.group["sports"] = ["nfl"]
         self.group["commissionerId"] = "a"
         with patch.object(time, "time", return_value=(cutoff + 100000000) / 1000):
-            groups.update_group_sports(self.group_id, "a", event("PATCH", body={"sports": ["nfl", "nba"]}))
+            groups.update_group_settings(self.group_id, "a", event("PATCH", body={"sports": ["nfl", "nba"]}))
         groups.archive_completed_group_seasons()
         nba = [item for item in self.table.items.values() if item.get("recordType") == "groupSeason" and item["sport"] == "nba"]
         self.assertEqual(nba, [])
@@ -122,9 +122,9 @@ class GroupHistoryTests(unittest.TestCase):
     def test_sports_updates_keep_open_intervals_and_close_reenable_at_actual_time(self):
         self.group["commissionerId"] = "a"
         with patch.object(time, "time", return_value=10):
-            groups.update_group_sports(self.group_id, "a", event("PATCH", body={"sports": ["nfl"]}))
+            groups.update_group_settings(self.group_id, "a", event("PATCH", body={"sports": ["nfl"]}))
         with patch.object(time, "time", return_value=20):
-            groups.update_group_sports(self.group_id, "a", event("PATCH", body={"sports": ["nfl", "nba"]}))
+            groups.update_group_settings(self.group_id, "a", event("PATCH", body={"sports": ["nfl", "nba"]}))
         self.assertEqual(self.group["sportEligibility"]["nba"], [{"enabledAt": 1, "disabledAt": 10000}, {"enabledAt": 20000}])
         self.assertEqual(self.group["sportEligibility"]["nfl"], [{"enabledAt": 1}])
 
