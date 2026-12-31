@@ -1,12 +1,23 @@
-// Legacy extraction tests read the relocated responsibilities as one source.
-// Page-loading tests separately verify the actual script order and dependencies.
+// Execute the same classic scripts as the page, preserving file names in test failures.
 const fs = require("node:fs");
 const path = require("node:path");
-const read = name => fs.readFileSync(path.join(__dirname, "../frontend", name), "utf8");
-const files = {
-  "app.js": ["teams.js", "app.js", "ui.js", "auth.js", "group-navigation.js", "api.js", "prediction-window.js"],
-  "leaderboard.js": ["bracket.js", "public-bracket.js", "standings.js", "leaderboard-table.js", "leaderboard.js"],
-  "groups.js": ["group-actions.js", "group-members.js", "group-settings.js", "groups.js"],
-  "bootstrap.js": ["ui.js", "bootstrap.js"],
-};
-module.exports = name => (files[name] || [name]).map(read).join("\n");
+const vm = require("node:vm");
+
+function read(name) {
+  return fs.readFileSync(path.join(__dirname, "../frontend", name), "utf8");
+}
+
+function load(context, ...files) {
+  for (const filename of files) vm.runInContext(read(filename), context, { filename });
+}
+
+function authContext({ window, ...globals }, overrides = {}) {
+  const context = vm.createContext({
+    URLSearchParams, elements: {}, ...globals,
+    window: { location: { search: "" }, AUTH_CONFIG: { region: "us-east-1", clientId: "test-client" }, ...window },
+  });
+  load(context, "auth.js");
+  return Object.assign(context, overrides);
+}
+
+module.exports = { read, load, authContext };

@@ -1,14 +1,8 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const source = require("./frontend-source.cjs")("app.js");
-const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
-const authSource = section("function loadAuthSession()", "async function finishPasswordSignIn(") +
-  section("async function getValidAccessToken()", "function currentUserEmail()") +
-  section("async function signOut()", "function resetDeleteAccountDialog()");
+const { authContext } = require("./frontend-source.cjs");
 
 function boot(options = {}) {
   const values = new Map();
@@ -17,12 +11,11 @@ function boot(options = {}) {
     setItem: (key, value) => map.set(key, value), removeItem: key => map.delete(key) });
   const requests = [];
   const logs = [];
-  const context = vm.createContext({
-    TRUSTED_ANALYTICS_KEY: "road-to-bowl.analytics.trusted", AUTH_SESSION_KEY: "road-to-bowl.auth.session", localStorage: storage(values),
+  const context = authContext({
+    localStorage: storage(values),
     sessionStorage: storage(legacyValues), Date, atob,
     console: { warn: (...args) => logs.push(args), error: (...args) => logs.push(args) },
-    authConfig: () => ({ cognitoEndpoint: "https://cognito-idp.us-east-1.amazonaws.com", clientId: "test-client" }),
-    closeAccountModal() {}, renderAuthentication() {}, showAuthPanel() {},
+    closeAccountModal() {},
     fetch: async (url, request) => {
       requests.push({ url, request });
       if (options.failFetch) throw new Error("token-sensitive-network-error");
@@ -30,8 +23,7 @@ function boot(options = {}) {
         ? { __type: "NotAuthorizedException", message: "token-sensitive-provider-response" }
         : { AuthenticationResult: { AccessToken: "fresh-access", IdToken: "fresh-id", RefreshToken: "refresh", ExpiresIn: 3600 } } };
     },
-  });
-  vm.runInContext(authSource, context);
+  }, { renderAuthentication() {}, showAuthPanel() {} });
   return { context, requests, logs, values, legacyValues };
 }
 
@@ -39,12 +31,12 @@ test("persistent sessions and legacy sessions retain the existing login experien
   const app = boot();
   const saved = app.context.saveAuthSession({ access_token: "access", id_token: "id", refresh_token: "refresh", expires_in: 3600 });
   assert.deepEqual(JSON.parse(JSON.stringify(app.context.loadAuthSession())), JSON.parse(JSON.stringify(saved)));
-  const legacy = app.values.get(app.context.AUTH_SESSION_KEY);
+  const legacy = app.values.get(vm.runInContext("AUTH_SESSION_KEY", app.context));
   app.values.clear();
-  app.legacyValues.set(app.context.AUTH_SESSION_KEY, legacy);
+  app.legacyValues.set(vm.runInContext("AUTH_SESSION_KEY", app.context), legacy);
   assert.equal(app.context.loadAuthSession().refreshToken, "refresh");
   assert.equal(app.legacyValues.size, 0);
-  assert.equal(app.values.get(app.context.AUTH_SESSION_KEY), legacy);
+  assert.equal(app.values.get(vm.runInContext("AUTH_SESSION_KEY", app.context)), legacy);
 });
 
 test("password login and refresh send secrets only in Cognito POST bodies", async () => {
@@ -68,7 +60,7 @@ test("password login and refresh send secrets only in Cognito POST bodies", asyn
 
 test("malformed stored sessions and JWTs never put parser input into logs", () => {
   const app = boot();
-  app.values.set(app.context.AUTH_SESSION_KEY, '{"accessToken":"TOKEN-MARKER",');
+  app.values.set(vm.runInContext("AUTH_SESSION_KEY", app.context), '{"accessToken":"TOKEN-MARKER",');
   assert.equal(app.context.loadAuthSession(), null);
   app.context.decodeJwtPayload("header." + Buffer.from('{"TOKEN-MARKER":').toString("base64") + ".sig");
   assert.doesNotMatch(JSON.stringify(app.logs), /TOKEN-MARKER|SyntaxError/);

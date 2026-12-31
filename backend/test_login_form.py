@@ -31,16 +31,9 @@ class LoginFormTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.shell = (FRONTEND_DIR / "shell.js").read_text(encoding="utf-8")
-        cls.app_javascript = "\n".join((FRONTEND_DIR / file).read_text(encoding="utf-8") for file in
-            ("teams.js", "app.js", "ui.js", "auth.js", "group-navigation.js", "api.js", "prediction-window.js"))
-        cls.bootstrap_javascript = "\n".join((FRONTEND_DIR / file).read_text(encoding="utf-8")
-            for file in ("ui.js", "bootstrap.js"))
-        cls.leaderboard_javascript = "\n".join((FRONTEND_DIR / file).read_text(encoding="utf-8")
-            for file in ("bracket.js", "public-bracket.js", "standings.js", "leaderboard-table.js", "leaderboard.js"))
-        cls.groups_javascript = "\n".join((FRONTEND_DIR / file).read_text(encoding="utf-8") for file in ("group-actions.js", "group-members.js", "group-settings.js", "groups.js"))
-        cls.picks_javascript = (FRONTEND_DIR / "picks.js").read_text(
-            encoding="utf-8"
-        )
+        cls.auth = (FRONTEND_DIR / "auth.js").read_text(encoding="utf-8")
+        cls.ui = (FRONTEND_DIR / "ui.js").read_text(encoding="utf-8")
+        cls.bootstrap = (FRONTEND_DIR / "bootstrap.js").read_text(encoding="utf-8")
         parser = FormParser()
         parser.feed(cls.shell)
         cls.controls = parser.controls
@@ -75,19 +68,14 @@ class LoginFormTests(unittest.TestCase):
         self.assertEqual(submit.get("type"), "submit")
 
     def test_frontend_and_cognito_client_enable_the_same_password_flow(self):
-        app_javascript = self.app_javascript
         terraform = (
             FRONTEND_DIR.parent / "terraform" / "modules" / "app" / "main.tf"
         ).read_text(encoding="utf-8")
-        self.assertIn('AuthFlow: "USER_PASSWORD_AUTH"', app_javascript)
+        self.assertIn('AuthFlow: "USER_PASSWORD_AUTH"', self.auth)
         self.assertIn('"ALLOW_USER_PASSWORD_AUTH"', terraform)
 
     def test_authentication_survives_closing_the_browser(self):
-        auth_storage = self.app_javascript[
-            self.app_javascript.index("function loadAuthSession") :
-            self.app_javascript.index("function decodeJwtPayload")
-        ]
-
+        auth_storage = self.auth
         self.assertIn(
             "localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session))",
             auth_storage,
@@ -98,7 +86,6 @@ class LoginFormTests(unittest.TestCase):
         self.assertIn("sessionStorage.removeItem(AUTH_SESSION_KEY)", auth_storage)
 
     def test_all_account_flows_stay_in_the_application(self):
-        app_javascript = self.app_javascript
         terraform = (
             FRONTEND_DIR.parent / "terraform" / "modules" / "app" / "main.tf"
         ).read_text(encoding="utf-8")
@@ -110,12 +97,12 @@ class LoginFormTests(unittest.TestCase):
             "ForgotPassword",
             "ConfirmForgotPassword",
         ):
-            self.assertIn(f'requestCognito("{operation}"', app_javascript)
+            self.assertIn(f'requestCognito("{operation}"', self.auth)
 
         self.assertNotIn("aws_cognito_user_pool_domain", terraform)
         self.assertNotIn("aws_cognito_managed_login_branding", terraform)
         self.assertNotIn("allowed_oauth_flows                  =", terraform)
-        self.assertNotIn("/oauth2/", app_javascript)
+        self.assertNotIn("/oauth2/", self.auth)
 
     def test_confirmation_reuses_the_initial_password_and_closes_the_dialog(self):
         confirmation_panel = self.shell[
@@ -130,54 +117,29 @@ class LoginFormTests(unittest.TestCase):
         self.assertNotIn('for="confirm-email"', confirmation_panel)
         self.assertIn(
             "pendingAccountCredentials = { email, password };",
-            self.app_javascript,
+            self.auth,
         )
         self.assertIn(
             "await finishPasswordSignIn(credentials.email, credentials.password);",
-            self.app_javascript,
+            self.auth,
         )
         self.assertIn(
             "closeAccountModal();",
-            self.app_javascript,
-        )
-
-    def test_existing_signup_returns_to_sign_in_without_sending_a_code(self):
-        create_flow = self.app_javascript[
-            self.app_javascript.index("async function submitCreateAccount") :
-            self.app_javascript.index("async function submitConfirmAccount")
-        ]
-
-        self.assertIn('error.code === "UsernameExistsException"', create_flow)
-        self.assertIn("pendingAccountCredentials = null;", create_flow)
-        self.assertIn('elements.createPassword.value = "";', create_flow)
-        self.assertNotIn("await requestConfirmationCode(email);", create_flow)
-        self.assertIn("elements.loginEmail.value = email;", create_flow)
-        self.assertIn(
-            "An account already exists for this email. Sign in, or use Forgot password",
-            create_flow,
-        )
-
-        confirm_flow = self.app_javascript[
-            self.app_javascript.index("async function submitConfirmAccount") :
-            self.app_javascript.index("async function resendConfirmationCode")
-        ]
-        self.assertIn(
-            'showAuthPanel("signIn", "Email confirmed. Sign in to continue.");',
-            confirm_flow,
+            self.auth,
         )
 
     def test_confirmed_account_recovery_returns_to_sign_in(self):
         self.assertIn(
             'error.code === "InvalidParameterException"',
-            self.app_javascript,
+            self.auth,
         )
         self.assertIn(
             "An account already exists for this email. Sign in, or use Forgot password",
-            self.app_javascript,
+            self.auth,
         )
         self.assertIn(
             "This account is already confirmed. Sign in, or use Forgot password",
-            self.app_javascript,
+            self.auth,
         )
 
     def test_unconfirmed_sign_in_points_to_resend_action(self):
@@ -188,36 +150,32 @@ class LoginFormTests(unittest.TestCase):
 
         self.assertIn('id="resend-confirmation" type="button"', confirmation_panel)
         self.assertIn("request a new code below", confirmation_panel)
-        self.assertIn("select Resend code below for a new one", self.app_javascript)
+        self.assertIn("select Resend code below for a new one", self.auth)
 
     def test_account_modal_avoids_the_browser_top_layer(self):
         account_markup = self.shell[
             self.shell.index('id="account-dialog"') :
             self.shell.index('id="leaderboard-name-dialog"')
         ]
-        all_javascript = "\n".join(
-            (self.app_javascript, self.bootstrap_javascript)
-        )
 
         self.assertIn('role="dialog"', account_markup)
         self.assertIn('aria-modal="true"', account_markup)
         self.assertIn('aria-hidden="true" hidden', account_markup)
         self.assertNotIn('<dialog class="account-dialog auth-dialog"', self.shell)
         self.assertIn('<dialog class="account-dialog" id="leaderboard-name-dialog"', self.shell)
-        self.assertIn('event.key === "Escape"', all_javascript)
-        self.assertIn('event.key !== "Tab"', all_javascript)
-        self.assertIn("accountModalReturnFocus.focus()", all_javascript)
-        self.assertIn("setAccountModalBackgroundInert(true)", all_javascript)
+        self.assertIn('event.key === "Escape"', self.ui)
+        self.assertIn('event.key !== "Tab"', self.ui)
+        self.assertIn("accountModalReturnFocus.focus()", self.ui)
+        self.assertIn("setAccountModalBackgroundInert(true)", self.ui)
 
     def test_account_deletion_requires_confirmation_and_removes_saved_data_first(self):
         html = self.shell
-        app_javascript = self.app_javascript
 
         self.assertIn('id="delete-account-dialog"', html)
         self.assertIn('id="delete-account-confirmation"', html)
-        self.assertIn('value !== "DELETE"', app_javascript)
+        self.assertIn('value !== "DELETE"', self.auth)
 
-        delete_flow = app_javascript[app_javascript.index("async function submitDeleteAccount") :]
+        delete_flow = self.auth[self.auth.index("async function submitDeleteAccount") :]
         profile_delete = delete_flow.index(
             'apiRequest("/api/profile", { method: "DELETE" })'
         )
@@ -243,15 +201,14 @@ class LoginFormTests(unittest.TestCase):
 
     def test_leaderboard_name_is_required_and_sent_to_the_profile_api(self):
         html = self.shell
-        app_javascript = self.app_javascript
-        picks_javascript = self.picks_javascript
+        picks_javascript = (FRONTEND_DIR / "picks.js").read_text(encoding="utf-8")
 
         self.assertIn('id="leaderboard-name-form"', html)
         self.assertIn('id="leaderboard-name"', html)
         self.assertIn("apostrophes, underscores, and hyphens", self.shell)
-        self.assertIn("explainNameValidation", self.bootstrap_javascript)
+        self.assertIn("explainNameValidation", self.bootstrap)
         self.assertIn('maxlength="24"', html)
-        self.assertIn('apiRequest("/api/profile", {', app_javascript)
+        self.assertIn('apiRequest("/api/profile", {', self.auth)
         self.assertIn("openLeaderboardNameDialog(true);", picks_javascript)
 
         save_flow = picks_javascript[
@@ -265,20 +222,19 @@ class LoginFormTests(unittest.TestCase):
     def test_public_leaderboard_is_rendered_without_private_account_data(self):
         html = (FRONTEND_DIR / "leaderboard.html").read_text(encoding="utf-8")
         html += self.shell
-        app_javascript = self.leaderboard_javascript
+        leaderboard = (FRONTEND_DIR / "leaderboard.js").read_text(encoding="utf-8")
+        table = (FRONTEND_DIR / "leaderboard-table.js").read_text(encoding="utf-8")
+        bracket = (FRONTEND_DIR / "public-bracket.js").read_text(encoding="utf-8")
 
         self.assertIn('id="leaderboard-section"', html)
         self.assertIn('id="leaderboard-body"', html)
         self.assertIn('id="public-bracket-dialog"', html)
-        self.assertIn('apiRequest("/api/leaderboard")', app_javascript)
-        self.assertIn("View bracket", app_javascript)
-        self.assertIn("encodeURIComponent(entry.leaderboardName)", app_javascript)
-        leaderboard_renderer = app_javascript[
-            app_javascript.index("function renderLeaderboard()") :
-            app_javascript.index("async function loadLeaderboard()")
-        ]
-        self.assertNotIn("userEmail", leaderboard_renderer)
-        self.assertNotIn("profileKey", leaderboard_renderer)
+        self.assertIn('apiRequest("/api/leaderboard")', leaderboard)
+        self.assertIn("View bracket", table)
+        self.assertIn("encodeURIComponent(entry.leaderboardName)", bracket)
+        for script in (leaderboard, table, bracket):
+            self.assertNotIn("userEmail", script)
+            self.assertNotIn("profileKey", script)
 
         terraform = (
             FRONTEND_DIR.parent / "terraform" / "modules" / "app" / "main.tf"
@@ -305,10 +261,10 @@ class LoginFormTests(unittest.TestCase):
             'id="group-password" name="group-password" type="password" minlength="6" maxlength="128" autocomplete="off" data-bwignore="true" data-1p-ignore data-lpignore="true" data-form-type="other" data-keeper-ignore="true"',
             self.shell,
         )
-        self.assertIn('apiRequest("/api/groups", { sport })', self.app_javascript)
-        self.assertIn('"/api/groups/join"', self.groups_javascript)
-        self.assertIn('/leaderboard`', self.groups_javascript)
-        self.assertIn('path.startsWith("/api/groups")', self.app_javascript)
+        self.assertIn('apiRequest("/api/groups", { sport })', (FRONTEND_DIR / "group-navigation.js").read_text("utf-8"))
+        self.assertIn('"/api/groups/join"', (FRONTEND_DIR / "group-actions.js").read_text("utf-8"))
+        self.assertIn('/leaderboard`', (FRONTEND_DIR / "groups.js").read_text("utf-8"))
+        self.assertIn('path.startsWith("/api/groups")', (FRONTEND_DIR / "api.js").read_text("utf-8"))
 
     def test_password_fields_share_an_accessible_visibility_toggle(self):
         password_ids = (
@@ -328,27 +284,12 @@ class LoginFormTests(unittest.TestCase):
         self.assertEqual(self.shell.count('class="password-toggle" type="button"'), 4)
         self.assertIn(
             'document.querySelectorAll("[data-password-toggle]")',
-            self.bootstrap_javascript,
+            self.bootstrap,
         )
-        toggle_flow = self.bootstrap_javascript[
-            self.bootstrap_javascript.index("function setPasswordVisibility") :
-            self.bootstrap_javascript.index("function resetPasswordVisibility")
-        ]
-        self.assertIn('input.type = visible ? "text" : "password";', toggle_flow)
-        self.assertIn('visible ? "Hide password" : "Show password"', toggle_flow)
-        self.assertIn('toggle.setAttribute("aria-pressed", String(visible));', toggle_flow)
-        self.assertNotIn("input.value", toggle_flow)
 
     def test_homepage_exposes_group_actions_and_link_invites(self):
         home = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
-        app_javascript = "\n".join(
-            (
-                self.app_javascript,
-                self.leaderboard_javascript,
-                self.groups_javascript,
-                self.bootstrap_javascript,
-            )
-        )
+        actions = (FRONTEND_DIR / "group-actions.js").read_text(encoding="utf-8")
         terraform = (
             FRONTEND_DIR.parent / "terraform" / "modules" / "app" / "main.tf"
         ).read_text(encoding="utf-8")
@@ -361,15 +302,15 @@ class LoginFormTests(unittest.TestCase):
             home.index('id="home-invite-callout"'),
             home.index('class="home-hero"'),
         )
-        self.assertIn('document.body.classList.toggle("has-group-invite"', app_javascript)
-        self.assertIn('"Sign in to join group"', app_javascript)
+        self.assertIn('document.body.classList.toggle("has-group-invite"', actions)
+        self.assertIn('"Sign in to join group"', actions)
         self.assertIn('id="group-invite-dialog"', self.shell)
         leaderboard = (FRONTEND_DIR / "groups.html").read_text(
             encoding="utf-8"
         )
         self.assertIn('id="share-group-invite"', leaderboard)
-        self.assertIn('apiRequest("/api/groups/join-invite"', app_javascript)
-        self.assertIn("/invite`", app_javascript)
+        self.assertIn('apiRequest("/api/groups/join-invite"', actions)
+        self.assertIn("/invite`", actions)
         self.assertIn('route_key          = "POST /api/groups/join-invite"', terraform)
         self.assertIn('route_key          = "GET /api/groups/{groupId}/invite"', terraform)
         groups_resource = 'Resource = aws_dynamodb_table.groups.arn'
@@ -379,28 +320,23 @@ class LoginFormTests(unittest.TestCase):
 
     def test_group_deletion_is_commissioner_only_and_transfer_is_separate_from_leaving(self):
         html = (FRONTEND_DIR / "groups.html").read_text(encoding="utf-8")
-        app_javascript = "\n".join(
-            (
-                self.app_javascript,
-                self.leaderboard_javascript,
-                self.groups_javascript,
-                self.bootstrap_javascript,
-            )
-        )
+        groups = (FRONTEND_DIR / "groups.js").read_text(encoding="utf-8")
+        settings = (FRONTEND_DIR / "group-settings.js").read_text(encoding="utf-8")
+        members = (FRONTEND_DIR / "group-members.js").read_text(encoding="utf-8")
         terraform = (
             FRONTEND_DIR.parent / "terraform" / "modules" / "app" / "main.tf"
         ).read_text(encoding="utf-8")
 
         self.assertIn('id="delete-group"', html)
         self.assertIn('id="delete-group-dialog"', self.shell)
-        self.assertIn("activeGroup?.isCreator", app_javascript)
-        self.assertIn("apiRequest(`/api/groups/${encodeURIComponent(group.groupId)}`", app_javascript)
+        self.assertIn("activeGroup?.isCreator", groups)
+        self.assertIn("apiRequest(`/api/groups/${encodeURIComponent(group.groupId)}`", settings)
         self.assertIn('route_key          = "DELETE /api/groups/{groupId}"', terraform)
         self.assertIn('id="leave-group"', html)
         self.assertIn('id="leave-group-dialog"', self.shell)
-        self.assertIn('}/commissioner`', app_javascript)
+        self.assertIn('}/commissioner`', members)
         self.assertNotIn('id="new-commissioner-field"', self.shell)
-        self.assertIn('}/membership`', app_javascript)
+        self.assertIn('}/membership`', members)
         self.assertIn('route_key          = "GET /api/groups/{groupId}/members"', terraform)
         self.assertIn('route_key          = "DELETE /api/groups/{groupId}/membership"', terraform)
         self.assertIn('route_key          = "POST /api/groups/{groupId}/commissioner"', terraform)

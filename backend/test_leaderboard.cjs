@@ -3,12 +3,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
+const { read, load } = require("./frontend-source.cjs");
 const context = vm.createContext({});
-vm.runInContext(require("./frontend-source.cjs")("leaderboard.js"), context);
+load(context, "standings.js", "leaderboard-table.js", "leaderboard.js");
 
 test('NBA uses a fixed eight-team bracket and invalidates downstream winners', () => {
   const nba = vm.createContext({ IS_NBA: true });
-  vm.runInContext(require("./frontend-source.cjs")("leaderboard.js"), nba);
+  load(nba, "bracket.js");
   nba.seeds = { East: ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'] };
   nba.picks = { East: { 'r1-1-8': 'eight', 'r1-4-5': 'four', 'r1-2-7': 'two', 'r1-3-6': 'three', 'div-1': 'eight', 'div-2': 'two', conf: 'eight' } };
   const games = () => JSON.parse(vm.runInContext('JSON.stringify(buildConferenceGames(seeds, picks, "East"))', nba));
@@ -22,7 +23,7 @@ test('NBA uses a fixed eight-team bracket and invalidates downstream winners', (
 
 test('public NFL bracket connects the bye and reseeded opponent to the first divisional game', () => {
   const nfl = vm.createContext({ IS_NBA: false });
-  vm.runInContext(require("./frontend-source.cjs")("leaderboard.js"), nfl);
+  load(nfl, "bracket.js", "public-bracket.js");
   const seeds = { AFC: ['one', 'two', 'three', 'four', 'five', 'six', 'seven'] };
   for (const [second, third, opponent] of [
     ['two', 'three', 'five'], ['two', 'six', 'six'], ['seven', 'six', 'seven'],
@@ -121,7 +122,7 @@ test('private leaderboard reads only its fixed scoring mode', () => {
 test('preseason status stops at each sport’s kickoff, including when dev picks stay open', () => {
   const status = 'Preseason — scoring has not started';
   const season = vm.createContext({ state: {}, IS_NBA: false, NBA_SEASON: { lockAt: '2026-10-20T19:00:00Z' } });
-  vm.runInContext(require("./frontend-source.cjs")("leaderboard.js"), season);
+  load(season, "standings.js");
   const display = time => season.seasonStatusText(status, Date.parse(time));
   assert.equal(display('2026-09-10T00:19:59Z'), status);
   assert.equal(display('2026-09-10T00:20:00Z'), '');
@@ -141,7 +142,7 @@ test('preseason status stops at each sport’s kickoff, including when dev picks
 });
 
 test('bundled NFL preseason cutoff matches both deployment configurations', () => {
-  const source = require("./frontend-source.cjs")("leaderboard.js");
+  const source = read("standings.js");
   for (const environment of ['dev', 'prod']) {
     const config = fs.readFileSync(`${__dirname}/../terraform/envs/${environment}/terraform.tfvars`, 'utf8');
     const cutoff = config.match(/prediction_lock_at\s*=\s*"([^"]+)"/)[1];
