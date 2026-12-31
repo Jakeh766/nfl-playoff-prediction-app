@@ -7,9 +7,13 @@ implementation uses native ES modules loaded only when someone opens a card.
 
 ## Responsibilities and loading
 
+Home covers both the NFL and NBA homepages. Main pages include every page
+except admin analytics.
+
 | File | Responsibility | Pages |
 | --- | --- | --- |
 | `sports.js`, `shell.js` | Sport context, routes, navigation, shared dialog markup | Main pages |
+| `auth-config.js` | Environment-specific sign-in configuration | All pages |
 | `teams.js` | Team data, colors, logos, empty division selections, environment flags | Main pages |
 | `app.js` | Shared state and DOM references | Main pages |
 | `ui.js` | Account modal focus, password visibility, toast, field validation | Main pages |
@@ -24,13 +28,15 @@ implementation uses native ES modules loaded only when someone opens a card.
 | `leaderboard-table.js` | Shared public/private standings table | Home, Leaderboard, Groups |
 | `public-bracket.js` | Read-only bracket rendering and public links | Home, Leaderboard, Groups |
 | `leaderboard.js` | Public leaderboard fetching, page rendering and local fixtures | Home, Leaderboard |
+| `scoring.js` | Sport-specific scoring rules and examples | Scoring |
+| `admin-analytics.js` | Admin authentication and private reports | Admin analytics |
 | `picks.js` | Editable seeds/bracket and saved predictions | My Picks |
 | `editor-history.js` | Undo, browser drafts and saved bracket recovery | My Picks |
 | `share-entry.js` | Small adapter that fetches public data and lazily loads sharing | Home, My Picks, Leaderboard, Groups |
 | `sharing.js` | Accessible preview dialog, native sharing, download, link copy | On demand |
 | `share-model.js` | Public-field allowlist, shared bracket-rule adapter, public URL, share capability fallback | On demand |
 | `share-card.js` | Full bracket 2400×1260 canvas/PNG renderer | On demand |
-| `monitoring.js`, `goatcounter.js`, `engagement.js` | Existing guarded analytics | Existing page placement |
+| `monitoring.js`, `goatcounter.js`, `engagement.js` | Guarded analytics collection | Main pages |
 | `bootstrap.js` | Page-aware event binding and initialization | Main pages |
 
 Admin analytics keeps its separate authentication and page entry point. No
