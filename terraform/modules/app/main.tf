@@ -215,6 +215,18 @@ locals {
       source       = "${var.frontend_dir}/admin-analytics.html"
       content_type = "text/html; charset=utf-8"
     }
+    "admin-report-data.js" = {
+      source       = "${var.frontend_dir}/admin-report-data.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "admin-charts.js" = {
+      source       = "${var.frontend_dir}/admin-charts.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "admin-reports.js" = {
+      source       = "${var.frontend_dir}/admin-reports.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
     "admin-analytics.js" = {
       source       = "${var.frontend_dir}/admin-analytics.js"
       content_type = "application/javascript; charset=utf-8"

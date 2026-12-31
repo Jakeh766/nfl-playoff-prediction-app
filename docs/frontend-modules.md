@@ -31,7 +31,9 @@ except admin analytics.
 | `public-bracket.js` | Read-only bracket rendering and public links | Home, Leaderboard, Groups |
 | `leaderboard.js` | Public leaderboard fetching, page rendering and local fixtures | Home, Leaderboard |
 | `scoring.js` | Sport-specific scoring rules and examples | Scoring |
-| `admin-analytics.js` | Admin authentication and private reports | Admin analytics |
+| `admin-analytics.js` | Admin authentication, source selection, requests, and retries | Admin analytics |
+| `admin-report-data.js` | Report calculations, trend scales, and retry decisions | Admin analytics |
+| `admin-reports.js`, `admin-charts.js` | Provider panels, tables, and interactive charts | Admin analytics |
 | `picks.js` | Editor actions, navigation, and saving predictions | My Picks |
 | `editor-state.js` | Seed edits, validation, downstream winners and snapshot comparison | My Picks |
 | `seed-picker.js` | Seed menus, keyboard navigation, and drag controls | My Picks |
