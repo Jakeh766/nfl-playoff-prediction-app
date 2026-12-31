@@ -9,7 +9,7 @@ FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
 class BracketInteractionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.styles = (FRONTEND_DIR / "styles.css").read_text(encoding="utf-8")
+        cls.styles = (FRONTEND_DIR / "editor.css").read_text(encoding="utf-8")
 
     def test_hover_styles_do_not_override_a_selected_team(self):
         hover_selectors = re.findall(

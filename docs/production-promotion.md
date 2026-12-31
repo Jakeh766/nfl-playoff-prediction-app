@@ -11,7 +11,7 @@ do not require removing commits or manually deleting features before each releas
 
 | Behavior | Dev | Production | Source of truth |
 | --- | --- | --- | --- |
-| Randomize seeds and bracket | Available while picks are editable; also available on localhost | Hidden; the handler also refuses calls | `frontend/app.js` (`TEST_MODE`), `frontend/picks.js` (`randomizeBracket`) |
+| Randomize seeds and bracket | Available on dev and localhost while picks are editable | Hidden and blocked by the editor | `frontend/teams.js` (`TEST_MODE`), `frontend/app.js` (visibility), `frontend/editor-state.js` (`fillRandomBracket`) |
 | NFL picks after the deadline | Reopened for testing | Locked; API rejects saves with HTTP 423 | `backend/lambda/league.py` (`prediction_window`), `terraform/envs/prod/terraform.tfvars` |
 | NBA picks | Follow the NBA deadline; no NFL testing override | Follow the NBA deadline | `backend/lambda/nba_season.json`, `frontend/sports.js` |
 | Demo participants and groups | Seeded by the dev workflow | Never seeded by the prod workflow | `.github/workflows/deploy-dev.yml`, `.github/workflows/deploy-prod.yml` |

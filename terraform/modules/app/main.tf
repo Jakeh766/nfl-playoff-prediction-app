@@ -178,6 +178,34 @@ locals {
       source       = "${var.frontend_dir}/monitoring.js"
       content_type = "application/javascript; charset=utf-8"
     }
+    "bracket.css" = {
+      source       = "${var.frontend_dir}/bracket.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "editor.css" = {
+      source       = "${var.frontend_dir}/editor.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "groups.css" = {
+      source       = "${var.frontend_dir}/groups.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "home.css" = {
+      source       = "${var.frontend_dir}/home.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "public-bracket.css" = {
+      source       = "${var.frontend_dir}/public-bracket.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "scoring.css" = {
+      source       = "${var.frontend_dir}/scoring.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "standings.css" = {
+      source       = "${var.frontend_dir}/standings.css"
+      content_type = "text/css; charset=utf-8"
+    }
     "styles.css" = {
       source       = "${var.frontend_dir}/styles.css"
       content_type = "text/css; charset=utf-8"

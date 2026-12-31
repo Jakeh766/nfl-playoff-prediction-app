@@ -49,6 +49,26 @@ except admin analytics.
 Admin analytics keeps its separate authentication and page entry point. No
 framework, bundler, dependency installation, or build step was added.
 
+## Stylesheets
+
+Every page loads `styles.css` first for theme variables, navigation, dialogs,
+shared controls, and the footer. Keep responsive and dark mode rules alongside
+the component they affect.
+
+| Stylesheet | Pages |
+| --- | --- |
+| `bracket.css` | Shared team labels and conference headers on Home, My Picks, Leaderboard, and Groups |
+| `editor.css` | Seed controls and editable bracket on My Picks |
+| `standings.css`, `public-bracket.css` | Standings and read-only brackets on Home, Leaderboard, and Groups |
+| `home.css` | Season opener and personal standings on both homepages |
+| `groups.css` | Group directory, settings, members, and history on Groups |
+| `scoring.css` | Scoring tabs and points tables on Scoring |
+| `admin-analytics.css` | Private reports on Admin analytics |
+
+Link new stylesheets and scripts in the relevant HTML with a numeric `?v=`
+suffix and register them in `terraform/modules/app/main.tf`. Deployment replaces
+the number with the release version.
+
 ## Editor recovery and standings
 
 Open NFL picks on dev start blank. **Load saved bracket** opens the submitted
