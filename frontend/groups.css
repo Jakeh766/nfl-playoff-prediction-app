@@ -79,68 +79,7 @@
 }
 
 /* Group navigation and members */
-.groups-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 28px;
-  margin-bottom: 22px;
-  padding: 18px 20px;
-  background: rgba(24, 89, 169, 0.055);
-  border-left: 3px solid var(--blue);
-}
-
-.groups-toolbar > p {
-  max-width: 660px;
-  margin: 0;
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1.55;
-}
-
 .group-actions { display: flex; flex: 0 0 auto; gap: 10px; }
-
-.group-tabs {
-  display: flex;
-  gap: 9px;
-  margin-bottom: 18px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
-
-.group-tab {
-  min-height: 40px;
-  padding: 0 16px;
-  color: var(--link);
-  background: var(--raised-surface);
-  border: 1px solid rgba(24, 89, 169, 0.25);
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  text-decoration: none;
-}
-
-.group-tab:hover,
-.group-tab.active {
-  color: white;
-  background: var(--blue);
-  border-color: var(--blue);
-}
-
-.group-leaderboard {
-  padding: 24px;
-  background: var(--soft-white-42);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.group-members { margin-block: 24px; }
-
-.group-members summary { cursor: pointer; font-weight: 700; padding-block: 12px; }
 
 .group-member-list { list-style: none; padding: 0; margin: 0; }
 
@@ -156,93 +95,6 @@
 .group-member-list li span { min-width: 0; overflow-wrap: anywhere; }
 
 .group-member-list button { flex-shrink: 0; }
-
-.group-leaderboard-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 20px;
-}
-
-.group-leaderboard-heading .card-kicker { margin-bottom: 5px; }
-
-.group-leaderboard-heading h3 {
-  margin: 0;
-  font-family: var(--display);
-  font-size: 27px;
-  text-transform: uppercase;
-}
-
-.group-leaderboard-heading .leaderboard-status { margin: 0 !important; }
-
-.group-leaderboard-heading-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-}
-
-.group-settings { position: relative; flex-shrink: 0; }
-
-.group-settings > summary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  list-style: none;
-  cursor: pointer;
-}
-
-.group-settings > summary::-webkit-details-marker { display: none; }
-
-.group-settings[open] > summary svg { transform: rotate(180deg); }
-
-.group-settings-menu {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 220px;
-  max-width: calc(100vw - 72px);
-  padding: 6px;
-  border-radius: 12px;
-  background: var(--card);
-  box-shadow: var(--shadow);
-}
-
-.group-settings-menu button {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  padding: 12px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.group-settings-menu button:hover { background: var(--surface-hover); }
-
-.group-settings > summary:focus-visible,
-.group-settings-menu button:focus-visible {
-  outline: 2px solid var(--focus-outline);
-  outline-offset: 2px;
-}
-
-.group-settings-menu .group-settings-leave {
-  border-top: 1px solid var(--line);
-  border-radius: 0 0 6px 6px;
-  margin-top: 6px;
-}
-
-.group-settings-menu .group-settings-danger { color: var(--danger-text); }
-
-.group-settings-menu button.hidden { display: none; }
 
 /* Directory and group details */
 .first-group-actions { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -280,13 +132,6 @@
 .groups-section { max-width: 1440px; margin: 0 auto; padding: 0 5vw 90px; }
 
 .groups-page.group-open .groups-section { padding-top: 20px; }
-
-.groups-directory-copy {
-  max-width: 65ch;
-  margin: 0 0 28px;
-  color: var(--muted);
-  line-height: 1.6;
-}
 
 #groups-status:empty { display: none; }
 
@@ -848,22 +693,9 @@
 }
 
 @media (max-width: 760px) {
-  .groups-toolbar,
-  .group-leaderboard-heading {
-    width: 100%;
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .groups-toolbar { gap: 16px; }
-
   .group-actions { display: grid; grid-template-columns: 1fr 1fr; }
 
   .group-actions .button { width: 100%; }
-
-  .group-leaderboard { padding: 16px; }
-
-  .group-leaderboard-heading-actions { align-items: stretch; flex-direction: column; }
 }
 
 body .group-card { box-shadow: 0 2px 4px rgb(16 34 58 / 4%); }

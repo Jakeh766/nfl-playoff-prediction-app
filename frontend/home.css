@@ -85,49 +85,8 @@ body.has-group-invite .home-hero { display: none; }
 
 .hero-actions .text-link { align-self: flex-start; }
 
-.hero-field-mark {
-  min-height: 355px;
-  padding: 36px;
-  display: grid;
-  place-content: center;
-  color: white;
-  background: var(--ink);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
-  text-align: center;
-  transform: rotate(2deg);
-}
-
-.hero-field-mark span { font-family: var(--display); font-size: 66px; line-height: 0.9; }
-
-.hero-field-mark p {
-  margin: 8px 0;
-  color: rgba(255, 255, 255, 0.58);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-}
-
-.hero-field-mark i {
-  width: 130px;
-  height: 1px;
-  margin: 22px auto;
-  background: rgba(255, 255, 255, 0.18);
-}
-
 @media (max-width: 1080px) {
   .home-hero { grid-template-columns: 1fr; }
-
-  .hero-field-mark {
-    min-height: 190px;
-    grid-template-columns: auto auto 1px auto auto;
-    gap: 14px;
-    align-items: center;
-    transform: none;
-  }
-
-  .hero-field-mark i { width: 1px; height: 70px; margin: 0 18px; }
 }
 
 @media (max-width: 760px) {
@@ -138,12 +97,6 @@ body.has-group-invite .home-hero { display: none; }
   .home-invite-copy .button { width: 100%; }
 
   .home-invite-mark { min-height: 210px; padding: 28px; transform: none; }
-
-  .hero-field-mark { min-height: 155px; padding: 24px 16px; gap: 8px; }
-
-  .hero-field-mark span { font-size: 46px; }
-
-  .hero-field-mark i { margin: 0 8px; }
 }
 
 /* Season opener and personal standings */

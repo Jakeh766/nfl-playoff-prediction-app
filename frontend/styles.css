@@ -6,7 +6,6 @@
   --muted: #647084;
   --paper: #f5f3ee;
   --card: #fffefa;
-  --profile-card: rgba(255, 254, 250, 0.9);
   --bracket-conference-card: rgba(255, 254, 250, 0.75);
   --public-bracket-card: rgba(255, 254, 250, 0.7);
   --line: #dcd9d1;
@@ -36,7 +35,6 @@
   --soft-blue: rgba(24, 89, 169, 0.08);
   --soft-white: rgba(255, 255, 255, 0.46);
   --soft-white-45: rgba(255, 255, 255, 0.45);
-  --soft-white-42: rgba(255, 255, 255, 0.42);
   --body-glow: rgba(227, 59, 63, 0.08);
   --body-grid: rgba(16, 34, 58, 0.025);
   --focus-ring: rgba(24, 89, 169, 0.3);
@@ -68,7 +66,6 @@
     color-scheme: dark;
     --text: #edf3f9;
     --muted: #afbdcc;
-    --profile-card: var(--card);
     --bracket-conference-card: var(--card);
     --public-bracket-card: var(--card);
     --surface-hover: #30465a;
@@ -94,7 +91,6 @@
     --section-line: rgba(190, 211, 234, 0.16);
     --soft-white: rgba(175, 201, 229, 0.07);
     --soft-white-45: var(--soft-white);
-    --soft-white-42: var(--soft-white);
     --body-glow: rgba(188, 46, 63, 0.1);
     --body-grid: rgba(187, 210, 233, 0.035);
     --focus-ring: rgba(137, 190, 248, 0.52);
@@ -192,48 +188,10 @@ button { cursor: pointer; }
   .brand-mark { filter: brightness(0) invert(0.94); }
 }
 
-.season-badge {
-  padding: 8px 12px;
-  color: var(--danger-text);
-  border: 1px solid rgba(227, 59, 63, 0.3);
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-
-.header-actions { display: flex; align-items: center; gap: 12px; }
-
 .header-account { min-height: 36px; padding: 0 14px; font-size: 11px; }
 
 main { overflow: hidden; }
 
-.hero {
-  max-width: 1320px;
-  min-height: 570px;
-  margin: 0 auto;
-  padding: 92px 5vw 110px;
-  display: grid;
-  grid-template-columns: 1.12fr 0.88fr;
-  gap: 8vw;
-  align-items: center;
-  position: relative;
-}
-
-.hero::after {
-  content: "25";
-  position: absolute;
-  z-index: -1;
-  right: -25px;
-  bottom: -104px;
-  color: rgba(16, 34, 58, 0.035);
-  font-family: var(--display);
-  font-size: 430px;
-  line-height: 1;
-  font-weight: 700;
-}
-
-.eyebrow,
 .card-kicker {
   margin: 0 0 14px;
   color: var(--accent-text);
@@ -266,18 +224,7 @@ h1 {
   line-height: 1.65;
 }
 
-.profile-card {
-  padding: 38px;
-  background: var(--profile-card);
-  border: 1px solid rgba(16, 34, 58, 0.1);
-  border-top: 5px solid var(--red);
-  border-radius: 9px;
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(10px);
-}
-
 /* Account forms and controls */
-.profile-card h2,
 .section-heading h2 {
   margin-bottom: 18px;
   font-family: var(--display);
@@ -346,10 +293,6 @@ h1 {
   font-size: 12px;
   line-height: 1.5;
 }
-
-.profile-card label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 700; }
-
-.name-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 
 input,
 select {
@@ -437,10 +380,6 @@ select:focus {
 }
 
 .input-hint { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
-
-.name-preview { margin: 14px 0 0; color: var(--muted); font-size: 12px; }
-
-.name-preview strong { color: var(--text); }
 
 /* Buttons and dialogs */
 .button {
@@ -657,8 +596,6 @@ select:focus {
 
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
-.name-row .button { width: 100%; min-height: 50px; border-radius: 5px; }
-
 /* Shared page layout */
 .predictor,
 .leaderboard-section,
@@ -767,8 +704,7 @@ body.predictions-locked .predictor .final-actions button:disabled {
   border-radius: 7px;
 }
 
-.scoring-cta h2,
-.scoring-cta .eyebrow {
+.scoring-cta h2 {
   margin-bottom: 0;
 }
 
@@ -787,16 +723,6 @@ body.predictions-locked .predictor .final-actions button:disabled {
   margin-bottom: 0;
   color: var(--muted);
   line-height: 1.6;
-}
-
-.active-profile {
-  width: fit-content;
-  margin: 0 0 12px;
-  padding: 7px 10px;
-  color: var(--link);
-  background: var(--soft-blue);
-  border-left: 3px solid var(--blue);
-  font-size: 12px;
 }
 
 .logo-error { visibility: hidden; }
@@ -901,12 +827,6 @@ footer {
 
 footer p { margin: 0; max-width: 390px; line-height: 1.5; text-align: right; }
 
-@media (max-width: 1080px) {
-  .hero { grid-template-columns: 1fr; gap: 55px; }
-
-  .profile-card { max-width: 650px; }
-}
-
 @media (max-width: 760px) {
   .primary-nav { margin-left: auto; }
 
@@ -915,10 +835,6 @@ footer p { margin: 0; max-width: 390px; line-height: 1.5; text-align: right; }
   .brand-name { display: none; }
 
   .brand-mark { width: 36px; height: 36px; }
-
-  .season-badge { display: none; }
-
-  .hero { min-height: auto; padding-top: 65px; padding-bottom: 75px; }
 
   .home-hero,
   .home-invite-hero,
@@ -942,12 +858,6 @@ footer p { margin: 0; max-width: 390px; line-height: 1.5; text-align: right; }
 
   .prediction-lock-notice span { text-align: left; }
 
-  body.signed-in .hero { padding-top: 38px; padding-bottom: 60px; }
-
-  body.signed-in .hero-copy { display: none; }
-
-  .profile-card { padding: 25px; }
-
   .account-dialog { padding: 25px; }
 
   .account-settings-actions { grid-template-columns: 1fr; }
@@ -956,10 +866,7 @@ footer p { margin: 0; max-width: 390px; line-height: 1.5; text-align: right; }
 
   .dialog-actions .button { width: 100%; }
 
-  .name-row { grid-template-columns: 1fr; }
-
-  input,
-  .name-row .button {
+  input {
     border-radius: 5px;
   }
 
