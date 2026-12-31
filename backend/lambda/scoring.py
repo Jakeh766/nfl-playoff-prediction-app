@@ -41,12 +41,12 @@ SCORING_RULES = {
 MAX_SCORE = sum(rule["maximum"] for rule in SCORING_RULES.values())
 
 
-def exact_seed_values():
-    return NBA_EXACT_SEED_POINTS if SPORT.get() == "nba" else EXACT_SEED_POINTS
+def exact_seed_values(sport=None):
+    return NBA_EXACT_SEED_POINTS if (sport or SPORT.get()) == "nba" else EXACT_SEED_POINTS
 
 
-def scoring_rules():
-    if SPORT.get() != "nba":
+def scoring_rules(sport=None):
+    if (sport or SPORT.get()) != "nba":
         return SCORING_RULES
     return {
         **SCORING_RULES,
@@ -100,8 +100,10 @@ def load_nba_results():
             "roundWinners": {}}
 
 
-@lru_cache(maxsize=1)
-def frozen_nfl_odds():
+@lru_cache(maxsize=2)
+def frozen_odds(sport):
+    if sport == "nba":
+        return NBA
     return json.loads(Path(__file__).with_name("scoring_odds.json").read_text(encoding="utf-8"))
 
 
@@ -152,11 +154,11 @@ def settled_picks(prediction: dict, results: dict, rules: dict) -> Iterator[tupl
         yield "superBowlChampion", team, hit, rules["superBowlChampion"]["points"]
 
 
-def upset_edge_points(team: str, base: int, totals: dict) -> Decimal:
+def upset_edge_points(sport: str, team: str, base: int, totals: dict) -> Decimal:
     """Round each award before summing it, using the frozen preseason market."""
     if team not in totals:
         raise ValueError(f"Missing frozen Vegas win total for {team}")
-    if SPORT.get() == "nba":
+    if sport == "nba":
         midpoint, rate = Decimal("41"), Decimal("0.02")
     else:
         midpoint, rate = Decimal("8.5"), Decimal("0.10")
@@ -168,7 +170,7 @@ def score_prediction(prediction: dict, results: dict | None = None, scoring_opti
     results = results or load_season_results()
     snapshot = None
     if scoring_option == "vegas":
-        snapshot = NBA if SPORT.get() == "nba" else frozen_nfl_odds()
+        snapshot = frozen_odds(SPORT.get())
         if snapshot["season"] != results.get("season"):
             raise ValueError("Upset Edge scoring needs a market snapshot for this season")
     elif scoring_option != "classic":
@@ -187,7 +189,7 @@ def score_prediction(prediction: dict, results: dict | None = None, scoring_opti
         for key, rule in rules.items()
     }
     for category, team, hit, base in settled_picks(prediction, results, rules):
-        points = upset_edge_points(team, base, snapshot["totals"]) if snapshot else base
+        points = upset_edge_points(SPORT.get(), team, base, snapshot["totals"]) if snapshot else base
         item = breakdown[category]
         item["settled"] += 1
         item["possible"] += points

@@ -79,7 +79,7 @@ def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = 
         try:
             import forecast
             forecast_info = forecast.attach(storage.results_table(), SPORT.get(), results, entries, forecast_picks,
-                                            scoring.exact_seed_values(), first_round_games(), member_ids is not None)
+                                            group=member_ids is not None)
         except Exception as error:
             print(json.dumps({"type": "forecast_unavailable", "reason": type(error).__name__}))
 

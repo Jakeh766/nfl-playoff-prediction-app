@@ -60,10 +60,24 @@ class ForecastTests(unittest.TestCase):
         table.get_item.return_value = {"Item": item}
         entries = [{"scores": {key: {"total": 0} for key in ([mode] if mode else ["classic", "vegas"])}}
                    for _ in predictions]
-        meta = forecast.attach(table, sport, results, entries, predictions, scoring.exact_seed_values(),
-                               league.first_round_games(), mode is not None)
+        meta = forecast.attach(table, sport, results, entries, predictions, group=mode is not None)
         table.get_item.assert_called_once_with(Key={"season": 302027 if sport == "nba" else 202026})
         return meta, [entry["scores"] for entry in entries]
+
+    def test_frozen_awards_and_fractional_totals_share_official_rounding(self):
+        for sport in ("nfl", "nba"):
+            totals = scoring.frozen_odds(sport)["totals"]
+            rules = scoring.scoring_rules(sport)
+            bases = {rule["points"] for rule in rules.values() if rule.get("points")}
+            bases.update(scoring.exact_seed_values(sport))
+            for base in bases:
+                choices = [("award", team, base) for team in totals]
+                for (_, team), cents in forecast.point_values(choices, sport, "vegas", totals):
+                    self.assertEqual(cents, 100 * scoring.upset_edge_points(sport, team, base, totals))
+        # Round the award once, after applying its multiplier (5.125 -> 5.13).
+        for sport, total, cents in (("nfl", 8.25, 513), ("nba", 40.75, 503)):
+            values = forecast.point_values([("field", "team", 5)], sport, "vegas", {"team": total})
+            self.assertEqual(list(values), [(("field", "team"), cents)])
 
     def test_both_modes_match_real_scorer_for_every_award(self):
         for sport in ["nfl", "nba"]:
@@ -106,7 +120,7 @@ class ForecastTests(unittest.TestCase):
         entries = [{"total": 90, "regularSeason": field, "scores": {"classic": {"total": 90}}}
                    for field in [70, 60, 70]]
         forecast.attach(None, "nba", {"roundWinners": {"superBowlChampion": "Miami Heat"}},
-                        entries, [], (), (), True)
+                        entries, [], group=True)
         self.assertEqual([e["scores"]["classic"]["winProbability"] for e in entries], [50, 0, 50])
         self.assertEqual([e["scores"]["classic"]["ceiling"] for e in entries], [90, 90, 90])
 
@@ -172,7 +186,7 @@ class ForecastTests(unittest.TestCase):
             self.assertIn(first[4], row[4:7])
             self.assertIn(first[1], row[:4])
         # Kansas City loses field, division, top seed and divisional win points.
-        points = dict(forecast.point_values(forecast.awards(p, scoring.exact_seed_values(), league.first_round_games()),
+        points = dict(forecast.point_values(forecast.awards(p, "nfl"),
                                             "nfl", "classic", {}))
         self.assertEqual(forecast.ceiling.maximum("nfl", p, results, points, {}, None), 275)
 

@@ -48,7 +48,7 @@ class CeilingTests(unittest.TestCase):
                   for mode in ("classic", "vegas")}
         for mode, score in scores.items():
             forecast.attach(table, sport, results, [{"scores": {mode: score}}], [p],
-                            scoring.exact_seed_values(), league.first_round_games(), True)
+                            group=True)
         return scores
 
     def test_conflicting_picks_against_every_valid_finish(self):

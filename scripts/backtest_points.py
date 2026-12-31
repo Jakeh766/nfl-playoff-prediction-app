@@ -174,10 +174,9 @@ def study(sport, count=SAMPLES, size=500):
             final = results(sport, year, games)
             snapshot = dict(season=year, totals=totals, source="Archived preseason totals")
             # Use that season's archived multipliers in the official scorer.
-            with patch.dict(league.NBA, snapshot if sport == "nba" else {}), \
-                    patch.object(scoring, "frozen_nfl_odds", return_value=snapshot):
+            with patch.object(scoring, "frozen_odds", return_value=snapshot):
                 actual = {m: [float(scoring.score_prediction(p, final, m)["total"]) for p in picks] for m in MODES}
-            choices = [list(forecast.awards(p, scoring.exact_seed_values(), league.first_round_games())) for p in picks]
+            choices = [list(forecast.awards(p, sport)) for p in picks]
             for stage in STAGES:
                 prior = select(rows, stage) if start > 2021 else None
                 models = probabilities(sport, year, totals, games, stage, final, weights, far, count)

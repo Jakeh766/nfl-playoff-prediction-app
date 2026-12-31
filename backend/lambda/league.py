@@ -39,8 +39,8 @@ def conferences():
     return ("East", "West") if SPORT.get() == "nba" else ("AFC", "NFC")
 
 
-def first_round_games():
-    return ("r1-1-8", "r1-4-5", "r1-2-7", "r1-3-6") if SPORT.get() == "nba" else ("wc-2-7", "wc-3-6", "wc-4-5")
+def first_round_games(sport=None):
+    return ("r1-1-8", "r1-4-5", "r1-2-7", "r1-3-6") if (sport or SPORT.get()) == "nba" else ("wc-2-7", "wc-3-6", "wc-4-5")
 
 
 def prediction_window(now_seconds: float | None = None) -> dict:
