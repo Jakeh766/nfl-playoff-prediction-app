@@ -109,6 +109,40 @@ def completed_results():
 
 
 class PredictionScoringTests(unittest.TestCase):
+    def test_partial_results_count_each_team_once_per_round_in_both_modes(self):
+        prediction = {
+            "seeds": {"AFC": ["Buffalo Bills"]},
+            "picks": {"AFC": {"wc-2-7": "Buffalo Bills", "conf": "Buffalo Bills"}},
+        }
+        results = {
+            "season": 2026,
+            "playoffTeams": {"AFC": ["Buffalo Bills", "Miami Dolphins"]},
+            "seeds": {"AFC": ["", "Buffalo Bills"]},
+            "roundWinners": {
+                "wildCard": ["Buffalo Bills", "Buffalo Bills", "Miami Dolphins", ""],
+                "conferenceChampions": {"AFC": "Buffalo Bills"},
+            },
+        }
+        for mode, total, possible in (("classic", 30, 43), ("vegas", 24, 40.4)):
+            with self.subTest(mode=mode):
+                score = lambda_app.score_prediction(prediction, results, mode)
+                self.assertEqual(score["total"], total)
+                self.assertEqual(score["possible"], possible)
+                for key, hits, settled in (("playoffField", 1, 2), ("exactSeeds", 0, 1),
+                                           ("wildCard", 1, 2), ("conferenceChampions", 1, 1)):
+                    item = score["breakdown"][key]
+                    self.assertEqual((item["hits"], item["settled"]), (hits, settled))
+
+    def test_only_upset_edge_requires_matching_frozen_odds(self):
+        for results, error in (
+            ({"season": 1900}, "market snapshot for this season"),
+            ({"season": 2026, "seeds": {"AFC": ["Unknown"]}}, "Missing frozen Vegas win total"),
+        ):
+            with self.subTest(results=results):
+                self.assertEqual(lambda_app.score_prediction({}, results)["total"], 0)
+                with self.assertRaisesRegex(ValueError, error):
+                    lambda_app.score_prediction({}, results, "vegas")
+
     def test_vegas_perfect_bracket_uses_weighted_pick_values(self):
         score = lambda_app.score_prediction(perfect_prediction(), completed_results(), "vegas")
         self.assertEqual(score["possible"], score["total"])

@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import calendar
-from datetime import datetime
-from contextvars import ContextVar
 import hashlib
 import hmac
-from html import unescape
 import json
 import os
 import re
@@ -16,8 +13,12 @@ import statistics
 import time
 import uuid
 import zlib
+from collections.abc import Iterator
+from contextvars import ContextVar
+from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
+from html import unescape
 from pathlib import Path
 from urllib.parse import unquote
 from urllib.request import Request, urlopen
@@ -748,155 +749,108 @@ def load_season_results() -> dict:
         return json.load(results_file)
 
 
+@lru_cache(maxsize=1)
+def frozen_nfl_odds():
+    return json.loads(Path(__file__).with_name("scoring_odds.json").read_text(encoding="utf-8"))
+
+
+def settled_picks(prediction: dict, results: dict, rules: dict) -> Iterator[tuple[str, str, bool, int]]:
+    """Yield category, team, hit and base points for each settled scoring opportunity."""
+    predicted_seeds = prediction.get("seeds", {})
+    actual_seeds = results.get("seeds", {})
+    predicted_field = {team for conf in conferences() for team in predicted_seeds.get(conf, [])}
+    # A team can clinch a berth before its exact seed is known.
+    actual_field = {
+        team
+        for conf in conferences()
+        for source in (results.get("playoffTeams", {}), actual_seeds)
+        for team in source.get(conf, [])
+        if team
+    }
+    for team in actual_field:
+        yield "playoffField", team, team in predicted_field, rules["playoffField"]["points"]
+
+    for conf in conferences():
+        seeds = predicted_seeds.get(conf, [])
+        for index, (team, base) in enumerate(zip(actual_seeds.get(conf, []), exact_seed_values())):
+            if team:
+                yield "exactSeeds", team, index < len(seeds) and seeds[index] == team, base
+
+        divisions = prediction.get("divisionWinners", {}).get(conf, {})
+        for division, team in results.get("divisionWinners", {}).get(conf, {}).items():
+            if team:
+                hit = divisions.get(division) == team
+                yield "divisionWinners", team, hit, rules["divisionWinners"]["points"]
+
+    # A correct team earns credit even if its opponent or earlier results differ.
+    picks = prediction.get("picks", {})
+    winners = results.get("roundWinners", {})
+    for category, games in (("wildCard", first_round_games()), ("divisional", ("div-1", "div-2"))):
+        selected = {picks.get(conf, {}).get(game) for conf in conferences() for game in games}
+        for team in set(filter(None, winners.get(category, []))):
+            yield category, team, team in selected, rules[category]["points"]
+
+    for conf in conferences():
+        team = winners.get("conferenceChampions", {}).get(conf)
+        if team:
+            hit = picks.get(conf, {}).get("conf") == team
+            yield "conferenceChampions", team, hit, rules["conferenceChampions"]["points"]
+    team = winners.get("superBowlChampion")
+    if team:
+        hit = picks.get("superBowl") == team
+        yield "superBowlChampion", team, hit, rules["superBowlChampion"]["points"]
+
+
+def upset_edge_points(team: str, base: int, totals: dict) -> Decimal:
+    """Round each award before summing it, using the frozen preseason market."""
+    if team not in totals:
+        raise ValueError(f"Missing frozen Vegas win total for {team}")
+    if SPORT.get() == "nba":
+        midpoint, rate = Decimal("41"), Decimal("0.02")
+    else:
+        midpoint, rate = Decimal("8.5"), Decimal("0.10")
+    multiplier = 1 + rate * (midpoint - Decimal(str(totals[team])))
+    return (base * multiplier).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def score_prediction(prediction: dict, results: dict | None = None, scoring_option: str = "classic") -> dict:
     results = results or load_season_results()
+    snapshot = None
     if scoring_option == "vegas":
-        return score_vegas_prediction(prediction, results)
-    if scoring_option != "classic":
+        snapshot = NBA if SPORT.get() == "nba" else frozen_nfl_odds()
+        if snapshot["season"] != results.get("season"):
+            raise ValueError("Upset Edge scoring needs a market snapshot for this season")
+    elif scoring_option != "classic":
         raise ValueError("Unknown scoring option")
-    actual_seeds = results.get("seeds", {})
-    actual_divisions = results.get("divisionWinners", {})
-    round_winners = results.get("roundWinners", {})
-    predicted_seeds = prediction.get("seeds", {})
-    predicted_divisions = prediction.get("divisionWinners", {})
-    predicted_picks = prediction.get("picks", {})
 
-    actual_playoff_teams = {
-        team
-        for conference in conferences()
-        for team in [
-            *results.get("playoffTeams", {}).get(conference, []),
-            *actual_seeds.get(conference, []),
-        ]
-        if team
-    }
-    predicted_playoff_teams = {
-        team
-        for conference in conferences()
-        for team in predicted_seeds.get(conference, [])
-        if team
-    }
-    playoff_field_hits = len(actual_playoff_teams & predicted_playoff_teams)
-
-    division_hits = 0
-    for conference in conferences():
-        for division in ("North", "South", "East", "West"):
-            actual = actual_divisions.get(conference, {}).get(division)
-            predicted = predicted_divisions.get(conference, {}).get(division)
-            division_hits += int(bool(actual) and actual == predicted)
-
-    seed_hits = 0
-    seed_points = 0
-    possible_seed_points = 0
-    settled_seed_slots = 0
-    for conference in conferences():
-        actual_conference_seeds = actual_seeds.get(conference, [])
-        predicted_conference_seeds = predicted_seeds.get(conference, [])
-        for index, actual in enumerate(actual_conference_seeds):
-            if not actual:
-                continue
-            if index >= len(exact_seed_values()):
-                continue
-            point_value = exact_seed_values()[index]
-            settled_seed_slots += 1
-            possible_seed_points += point_value
-            if index < len(predicted_conference_seeds):
-                if actual == predicted_conference_seeds[index]:
-                    seed_hits += 1
-                    seed_points += point_value
-
-    predicted_wild_card = {
-        predicted_picks.get(conference, {}).get(game_id)
-        for conference in conferences()
-        for game_id in first_round_games()
-    } - {None, ""}
-    actual_wild_card = {team for team in round_winners.get("wildCard", []) if team}
-
-    predicted_divisional = {
-        predicted_picks.get(conference, {}).get(game_id)
-        for conference in conferences()
-        for game_id in ("div-1", "div-2")
-    } - {None, ""}
-    actual_divisional = {
-        team for team in round_winners.get("divisional", []) if team
-    }
-
-    predicted_conference_champions = {
-        conference: predicted_picks.get(conference, {}).get("conf")
-        for conference in conferences()
-    }
-    actual_conference_champions = round_winners.get("conferenceChampions", {})
-    conference_hits = sum(
-        1
-        for conference in conferences()
-        if actual_conference_champions.get(conference)
-        and actual_conference_champions[conference]
-        == predicted_conference_champions[conference]
-    )
-
-    actual_super_bowl_champion = round_winners.get("superBowlChampion")
-    predicted_super_bowl_champion = predicted_picks.get("superBowl")
-
-    hit_counts = {
-        "playoffField": playoff_field_hits,
-        "divisionWinners": division_hits,
-        "exactSeeds": seed_hits,
-        "wildCard": len(actual_wild_card & predicted_wild_card),
-        "divisional": len(actual_divisional & predicted_divisional),
-        "conferenceChampions": conference_hits,
-        "superBowlChampion": int(
-            bool(actual_super_bowl_champion)
-            and actual_super_bowl_champion == predicted_super_bowl_champion
-        ),
-    }
-    settled_counts = {
-        "playoffField": len(actual_playoff_teams),
-        "divisionWinners": sum(
-            bool(team)
-            for conference in conferences()
-            for team in actual_divisions.get(conference, {}).values()
-        ),
-        "exactSeeds": settled_seed_slots,
-        "wildCard": len(actual_wild_card),
-        "divisional": len(actual_divisional),
-        "conferenceChampions": sum(
-            bool(actual_conference_champions.get(conference))
-            for conference in conferences()
-        ),
-        "superBowlChampion": int(bool(actual_super_bowl_champion)),
-    }
-
-    breakdown = {}
-    for key, rule in scoring_rules().items():
-        points = seed_points if key == "exactSeeds" else hit_counts[key] * rule["points"]
-        possible = (
-            possible_seed_points
-            if key == "exactSeeds"
-            else settled_counts[key] * rule["points"]
-        )
-        breakdown[key] = {
+    rules = scoring_rules()
+    breakdown = {
+        key: {
             "label": rule["label"],
-            "hits": hit_counts[key],
-            "settled": settled_counts[key],
-            "points": points,
-            "possible": possible,
+            "hits": 0,
+            "settled": 0,
+            "points": 0,
+            "possible": 0,
             "maximum": rule["maximum"],
         }
-    regular_season = sum(
-        breakdown[key]["points"]
-        for key in ("playoffField", "divisionWinners", "exactSeeds")
-    )
-    playoffs = sum(
-        breakdown[key]["points"]
-        for key in (
-            "wildCard",
-            "divisional",
-            "conferenceChampions",
-            "superBowlChampion",
-        )
-    )
+        for key, rule in rules.items()
+    }
+    for category, team, hit, base in settled_picks(prediction, results, rules):
+        points = upset_edge_points(team, base, snapshot["totals"]) if snapshot else base
+        item = breakdown[category]
+        item["settled"] += 1
+        item["possible"] += points
+        if hit:
+            item["hits"] += 1
+            item["points"] += points
 
-    return {
+    regular_season = sum(breakdown[key]["points"] for key in (
+        "playoffField", "divisionWinners", "exactSeeds",
+    ))
+    playoffs = sum(breakdown[key]["points"] for key in (
+        "wildCard", "divisional", "conferenceChampions", "superBowlChampion",
+    ))
+    score = {
         "season": results.get("season"),
         "status": results.get("status", "Results unavailable"),
         "updatedAt": results.get("updatedAt"),
@@ -904,111 +858,20 @@ def score_prediction(prediction: dict, results: dict | None = None, scoring_opti
         "regularSeason": regular_season,
         "playoffs": playoffs,
         "total": regular_season + playoffs,
-        "possible": sum(category["possible"] for category in breakdown.values()),
+        "possible": sum(item["possible"] for item in breakdown.values()),
         "maximum": maximum_score(),
     }
-
-
-@lru_cache(maxsize=1)
-def frozen_nfl_odds():
-    return json.loads(Path(__file__).with_name("scoring_odds.json").read_text(encoding="utf-8"))
-
-
-def score_vegas_prediction(prediction: dict, results: dict) -> dict:
-    """Weight each correct pick by its team's frozen preseason win total."""
-    classic = score_prediction(prediction, results)
-    if SPORT.get() == "nba":
-        snapshot = NBA
-    else:
-        snapshot = frozen_nfl_odds()
-    if snapshot["season"] != results.get("season"):
-        raise ValueError("Upset Edge scoring needs a market snapshot for this season")
-    totals = snapshot["totals"]
-    earned = {key: Decimal("0.00") for key in scoring_rules()}
-    available = {key: Decimal("0.00") for key in scoring_rules()}
-
-    def rounded(value: Decimal) -> Decimal:
-        return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-    def add(category, team, correct, base):
-        if not team:
-            return
-        if team not in totals:
-            raise ValueError(f"Missing frozen Vegas win total for {team}")
-        multiplier = Decimal("1") + Decimal("0.02" if SPORT.get() == "nba" else "0.10") * (
-            Decimal("41" if SPORT.get() == "nba" else "8.5") - Decimal(str(totals[team]))
-        )
-        points = rounded(Decimal(base) * multiplier)
-        available[category] += points
-        if correct:
-            earned[category] += points
-
-    predicted_seeds = prediction.get("seeds", {})
-    actual_seeds = results.get("seeds", {})
-    predicted_field = {team for conference in conferences()
-                       for team in predicted_seeds.get(conference, []) if team}
-    actual_field = {team for conference in conferences()
-                    for team in [
-                        *results.get("playoffTeams", {}).get(conference, []),
-                        *actual_seeds.get(conference, []),
-                    ] if team}
-    for team in actual_field:
-        add("playoffField", team, team in predicted_field, 5)
-    for conference in conferences():
-        seeds = predicted_seeds.get(conference, [])
-        for index, team in enumerate(actual_seeds.get(conference, [])[:len(exact_seed_values())]):
-            add("exactSeeds", team, index < len(seeds) and seeds[index] == team,
-                exact_seed_values()[index])
-        for division in ("North", "South", "East", "West"):
-            team = results.get("divisionWinners", {}).get(conference, {}).get(division)
-            selected = prediction.get("divisionWinners", {}).get(conference, {}).get(division)
-            add("divisionWinners", team, selected == team, 5)
-
-    picks = prediction.get("picks", {})
-    winners = results.get("roundWinners", {})
-    for category, games, base in (
-        ("wildCard", first_round_games(), 5),
-        ("divisional", ("div-1", "div-2"), 10),
-    ):
-        selected = {picks.get(conference, {}).get(game)
-                    for conference in conferences() for game in games}
-        for team in set(winners.get(category, [])):
-            add(category, team, team in selected, base)
-    for conference in conferences():
-        team = winners.get("conferenceChampions", {}).get(conference)
-        add("conferenceChampions", team, picks.get(conference, {}).get("conf") == team, 20)
-    team = winners.get("superBowlChampion")
-    add("superBowlChampion", team, picks.get("superBowl") == team, 40)
-
-    breakdown = {}
-    for category, item in classic["breakdown"].items():
-        breakdown[category] = {
-            **item,
-            "points": float(rounded(earned[category])),
-            "possible": float(rounded(available[category])),
-            "classicMaximum": item["maximum"], "maximum": None,
-        }
-    regular_season = rounded(sum(
-        (earned[key] for key in ("playoffField", "divisionWinners", "exactSeeds")),
-        Decimal("0.00"),
-    ))
-    playoffs = rounded(sum(
-        (earned[key] for key in (
-            "wildCard", "divisional", "conferenceChampions", "superBowlChampion",
-        )),
-        Decimal("0.00"),
-    ))
-    total = rounded(regular_season + playoffs)
-    possible = rounded(sum(available.values(), Decimal("0.00")))
-    return {
-        **classic, "scoringOption": "vegas", "oddsSource": snapshot["source"],
-        "breakdown": breakdown,
-        "regularSeason": float(regular_season),
-        "playoffs": float(playoffs),
-        "total": float(total),
-        "possible": float(possible),
-        "classicMaximum": maximum_score(), "maximum": None,
-    }
+    if snapshot:
+        # Convert to JSON numbers only after all decimal sums are complete.
+        score.update(scoringOption="vegas", oddsSource=snapshot["source"],
+                     classicMaximum=score["maximum"], maximum=None)
+        for key in ("regularSeason", "playoffs", "total", "possible"):
+            score[key] = float(score[key])
+        for item in breakdown.values():
+            item.update(classicMaximum=item["maximum"], maximum=None)
+            item["points"] = float(item["points"])
+            item["possible"] = float(item["possible"])
+    return score
 
 
 def fetch_live_totals() -> dict[str, float]:
