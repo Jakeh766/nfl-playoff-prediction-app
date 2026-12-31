@@ -1,22 +1,17 @@
 """Joint probabilities must use the same scoring and settled outcomes as standings."""
 import copy
-import sys
-import types
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).parent / "lambda"))
-sys.modules.setdefault("boto3", types.SimpleNamespace(resource=lambda name: None))
+from lambda_test import leaderboards, league, scoring, storage
+
 
 import forecast
 import forecast_model as model
 from forecast_ratings import logistic, regular_probability
 import test_nba
 import test_results_updater
-
-app = test_nba.app
 
 
 def fixture(sport):
@@ -31,17 +26,17 @@ def outcome(picks):
     row = []
     for conference, seeds in picks["seeds"].items():
         selections = picks["picks"][conference]
-        row.extend(seeds + [selections[k] for k in (*app.first_round_games(), "div-1", "div-2", "conf")])
+        row.extend(seeds + [selections[k] for k in (*league.first_round_games(), "div-1", "div-2", "conf")])
     return row + [picks["picks"]["superBowl"]]
 
 
 def complete(picks):
     teams = picks["seeds"]
     winners = picks["picks"]
-    return {"season": forecast.frozen(app.SPORT.get())["season"], "seeds": teams,
+    return {"season": forecast.frozen(league.SPORT.get())["season"], "seeds": teams,
             "divisionWinners": picks["divisionWinners"],
             "roundWinners": {
-                "wildCard": [winners[c][game] for c in teams for game in app.first_round_games()],
+                "wildCard": [winners[c][game] for c in teams for game in league.first_round_games()],
                 "divisional": [winners[c][game] for c in teams for game in ("div-1", "div-2")],
                 "conferenceChampions": {c: winners[c]["conf"] for c in teams},
                 "superBowlChampion": winners["superBowl"]}}
@@ -49,11 +44,11 @@ def complete(picks):
 
 class ForecastTests(unittest.TestCase):
     def setUp(self):
-        token = app.SPORT.set("nfl")
-        self.addCleanup(app.SPORT.reset, token)
+        token = league.SPORT.set("nfl")
+        self.addCleanup(league.SPORT.reset, token)
 
     def board(self, sport, predictions, outcomes, mode=None, markets=(), age=0, changed=False):
-        app.SPORT.set(sport)
+        league.SPORT.set(sport)
         rows = [outcome(p) for p in outcomes]
         item = forecast.pack(sport, rows, markets)
         item.update(settled=forecast.result_key({}), lines=2,
@@ -65,8 +60,8 @@ class ForecastTests(unittest.TestCase):
         table.get_item.return_value = {"Item": item}
         entries = [{"scores": {key: {"total": 0} for key in ([mode] if mode else ["classic", "vegas"])}}
                    for _ in predictions]
-        meta = forecast.attach(table, sport, results, entries, predictions, app.exact_seed_values(),
-                               app.first_round_games(), mode is not None)
+        meta = forecast.attach(table, sport, results, entries, predictions, scoring.exact_seed_values(),
+                               league.first_round_games(), mode is not None)
         table.get_item.assert_called_once_with(Key={"season": 302027 if sport == "nba" else 202026})
         return meta, [entry["scores"] for entry in entries]
 
@@ -76,7 +71,7 @@ class ForecastTests(unittest.TestCase):
             meta, scores = self.board(sport, [p], [p])
             self.assertEqual(meta["count"], 1)
             for mode, estimate in scores[0].items():
-                final = app.score_prediction(p, complete(p), mode)
+                final = scoring.score_prediction(p, complete(p), mode)
                 self.assertEqual(estimate["projected"], final["total"])
                 self.assertEqual(estimate["ceiling"], final["total"])
                 self.assertEqual(estimate["total"], 0)
@@ -92,7 +87,7 @@ class ForecastTests(unittest.TestCase):
             for mode in ["classic", "vegas"]:
                 _, scores = self.board(sport, [a, a, b], [a, b], mode, [("title", prices)])
                 self.assertEqual([s[mode]["winProbability"] for s in scores], [30, 30, 40])
-                expected = sum(prob * app.score_prediction(a, complete(x), mode)["total"]
+                expected = sum(prob * scoring.score_prediction(a, complete(x), mode)["total"]
                                for prob, x in ((.6, a), (.4, b)))
                 self.assertAlmostEqual(scores[0][mode]["projected"], expected, places=2)
 
@@ -123,20 +118,20 @@ class ForecastTests(unittest.TestCase):
         table = Mock()
         table.get_item.return_value = {"Item": item}
         with patch.dict("os.environ", {"RESULTS_TABLE": "test"}), \
-             patch.object(app, "results_table", return_value=table), \
-             patch.object(app, "predictions_table", return_value="predictions"), \
-             patch.object(app, "profiles_table", return_value="profiles"), \
-             patch.object(app, "scan_all", side_effect=[[profile], [p]]), \
-             patch.object(app, "batch_get", side_effect=[[profile], [p], [profile], [p]]):
+             patch.object(storage, "results_table", return_value=table), \
+             patch.object(storage, "predictions_table", return_value="predictions"), \
+             patch.object(storage, "profiles_table", return_value="profiles"), \
+             patch.object(storage, "scan_all", side_effect=[[profile], [p]]), \
+             patch.object(storage, "batch_get", side_effect=[[profile], [p], [profile], [p]]):
             results = {"season": 2026}
-            public = app.build_leaderboard(results=results)
+            public = leaderboards.build_leaderboard(results=results)
             self.assertEqual(public["entries"][0]["scores"]["classic"]["projected"], 300)
             self.assertIsNone(public["entries"][0]["rank"])
             self.assertNotIn("samples", str(public))
             self.assertNotIn("user-a", str(public))
-            private = app.build_leaderboard({"user-a"}, "vegas", results=results)
+            private = leaderboards.build_leaderboard({"user-a"}, "vegas", results=results)
             self.assertEqual(private["entries"][0]["scores"]["vegas"]["winProbability"], 100)
-            history = app.build_leaderboard({"user-a"}, history=True, results=results)
+            history = leaderboards.build_leaderboard({"user-a"}, history=True, results=results)
             self.assertNotIn("forecast", history)
             self.assertEqual(table.get_item.call_count, 2)
 
@@ -177,7 +172,7 @@ class ForecastTests(unittest.TestCase):
             self.assertIn(first[4], row[4:7])
             self.assertIn(first[1], row[:4])
         # Kansas City loses field, division, top seed and divisional win points.
-        points = dict(forecast.point_values(forecast.awards(p, app.exact_seed_values(), app.first_round_games()),
+        points = dict(forecast.point_values(forecast.awards(p, scoring.exact_seed_values(), league.first_round_games()),
                                             "nfl", "classic", {}))
         self.assertEqual(forecast.ceiling.maximum("nfl", p, results, points, {}, None), 275)
 

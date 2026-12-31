@@ -2,20 +2,10 @@
 
 from __future__ import annotations
 
-import importlib.util
-import sys
-import types
 import unittest
-from pathlib import Path
 from unittest import mock
 
-
-sys.modules.setdefault("boto3", types.SimpleNamespace(resource=lambda _name: None))
-MODULE_PATH = Path(__file__).parent / "lambda" / "app.py"
-SPEC = importlib.util.spec_from_file_location("nfl_scoring_app", MODULE_PATH)
-lambda_app = importlib.util.module_from_spec(SPEC)
-assert SPEC.loader
-SPEC.loader.exec_module(lambda_app)
+from lambda_test import groups, leaderboards, scoring, storage
 
 
 def perfect_prediction():
@@ -125,7 +115,7 @@ class PredictionScoringTests(unittest.TestCase):
         }
         for mode, total, possible in (("classic", 30, 43), ("vegas", 24, 40.4)):
             with self.subTest(mode=mode):
-                score = lambda_app.score_prediction(prediction, results, mode)
+                score = scoring.score_prediction(prediction, results, mode)
                 self.assertEqual(score["total"], total)
                 self.assertEqual(score["possible"], possible)
                 for key, hits, settled in (("playoffField", 1, 2), ("exactSeeds", 0, 1),
@@ -139,12 +129,12 @@ class PredictionScoringTests(unittest.TestCase):
             ({"season": 2026, "seeds": {"AFC": ["Unknown"]}}, "Missing frozen Vegas win total"),
         ):
             with self.subTest(results=results):
-                self.assertEqual(lambda_app.score_prediction({}, results)["total"], 0)
+                self.assertEqual(scoring.score_prediction({}, results)["total"], 0)
                 with self.assertRaisesRegex(ValueError, error):
-                    lambda_app.score_prediction({}, results, "vegas")
+                    scoring.score_prediction({}, results, "vegas")
 
     def test_vegas_perfect_bracket_uses_weighted_pick_values(self):
-        score = lambda_app.score_prediction(perfect_prediction(), completed_results(), "vegas")
+        score = scoring.score_prediction(perfect_prediction(), completed_results(), "vegas")
         self.assertEqual(score["possible"], score["total"])
         self.assertIsNone(score["maximum"])
         self.assertEqual(score["classicMaximum"], 300)
@@ -158,7 +148,7 @@ class PredictionScoringTests(unittest.TestCase):
         full = perfect_prediction()
         single = {"picks": {"NFC": {"wc-2-7": "Minnesota Vikings"}}}
         for prediction in (full, single):
-            score = lambda_app.score_prediction(prediction, results, "vegas")
+            score = scoring.score_prediction(prediction, results, "vegas")
             self.assertEqual(score["total"], 5.50)
 
     def test_multiplier_rewards_underdogs_and_discounts_favorites(self):
@@ -166,7 +156,7 @@ class PredictionScoringTests(unittest.TestCase):
                              ("Cincinnati Bengals", 5.00), ("Buffalo Bills", 4.00),
                              ("Los Angeles Rams", 3.50)):
             with self.subTest(team=team):
-                score = lambda_app.score_prediction(
+                score = scoring.score_prediction(
                     {"picks": {"NFC": {"wc-2-7": team}}},
                     {"season": 2026, "roundWinners": {"wildCard": [team]}}, "vegas")
                 self.assertEqual(score["total"], points)
@@ -178,13 +168,13 @@ class PredictionScoringTests(unittest.TestCase):
                  "picks": {"superBowl": "Minnesota Vikings"}}
         second = {"seeds": {"NFC": ["Minnesota Vikings", "Los Angeles Rams"]},
                   "picks": {"superBowl": "Minnesota Vikings", "AFC": {"conf": "Buffalo Bills"}}}
-        scores = [lambda_app.score_prediction(p, results, "vegas") for p in (first, second)]
+        scores = [scoring.score_prediction(p, results, "vegas") for p in (first, second)]
         self.assertEqual(scores[0]["total"], scores[1]["total"])
         self.assertEqual(scores[0]["breakdown"]["superBowlChampion"]["points"], 44.00)
         self.assertEqual(scores[0]["breakdown"]["exactSeeds"]["points"], 5.50)
 
     def test_duplicate_round_picks_do_not_duplicate_weighted_points(self):
-        score = lambda_app.score_prediction(
+        score = scoring.score_prediction(
             {"picks": {"NFC": {"wc-2-7": "Minnesota Vikings", "wc-3-6": "Minnesota Vikings"}}},
             {"season": 2026, "roundWinners": {"wildCard": ["Minnesota Vikings"]}}, "vegas")
         self.assertEqual(score["total"], 5.50)
@@ -193,7 +183,7 @@ class PredictionScoringTests(unittest.TestCase):
         prediction = perfect_prediction()
         results = completed_results()
         # Vikings (7.5) carry more weight than Rams (11.5), in equal-value slots.
-        full = lambda_app.score_prediction(prediction, results, "vegas")
+        full = scoring.score_prediction(prediction, results, "vegas")
         import copy
         losses = {}
         for team, index, game in (("Minnesota Vikings", 1, "wc-2-7"),
@@ -201,7 +191,7 @@ class PredictionScoringTests(unittest.TestCase):
             partial = copy.deepcopy(results)
             partial["seeds"]["NFC"][index] = ""
             partial["roundWinners"]["wildCard"].remove(team)
-            score = lambda_app.score_prediction(prediction, partial, "vegas")
+            score = scoring.score_prediction(prediction, partial, "vegas")
             losses[team] = (full["regularSeason"] - score["regularSeason"],
                             full["playoffs"] - score["playoffs"])
         self.assertGreater(losses["Minnesota Vikings"][0], losses["Los Angeles Rams"][0])
@@ -210,20 +200,20 @@ class PredictionScoringTests(unittest.TestCase):
     def test_vegas_blank_picks_do_not_inflate_remaining_credit(self):
         prediction = perfect_prediction()
         prediction["picks"]["NFC"]["wc-2-7"] = "wrong"
-        wrong = lambda_app.score_prediction(prediction, completed_results(), "vegas")
+        wrong = scoring.score_prediction(prediction, completed_results(), "vegas")
         prediction["picks"]["NFC"]["wc-2-7"] = ""
-        blank = lambda_app.score_prediction(prediction, completed_results(), "vegas")
+        blank = scoring.score_prediction(prediction, completed_results(), "vegas")
         self.assertEqual(blank["total"], wrong["total"])
-        self.assertLess(blank["total"], lambda_app.score_prediction(perfect_prediction(), completed_results(), "vegas")["total"])
-        self.assertEqual(lambda_app.score_prediction({}, completed_results(), "vegas")["total"], 0)
+        self.assertLess(blank["total"], scoring.score_prediction(perfect_prediction(), completed_results(), "vegas")["total"])
+        self.assertEqual(scoring.score_prediction({}, completed_results(), "vegas")["total"], 0)
 
     def test_vegas_preseason_has_no_earned_or_settled_points(self):
-        score = lambda_app.score_prediction(perfect_prediction(), {"season": 2026}, "vegas")
+        score = scoring.score_prediction(perfect_prediction(), {"season": 2026}, "vegas")
         self.assertEqual(score["total"], 0)
         self.assertEqual(score["possible"], 0)
 
     def test_perfect_bracket_scores_300_points(self):
-        score = lambda_app.score_prediction(perfect_prediction(), completed_results())
+        score = scoring.score_prediction(perfect_prediction(), completed_results())
 
         self.assertEqual(score["total"], 300)
         self.assertEqual(score["possible"], 300)
@@ -236,7 +226,7 @@ class PredictionScoringTests(unittest.TestCase):
         prediction["seeds"]["AFC"][0] = "Miami Dolphins"
         prediction["seeds"]["NFC"][4] = "Philadelphia Eagles"
 
-        score = lambda_app.score_prediction(prediction, completed_results())
+        score = scoring.score_prediction(prediction, completed_results())
 
         self.assertEqual(score["breakdown"]["exactSeeds"]["hits"], 12)
         self.assertEqual(score["breakdown"]["exactSeeds"]["points"], 33)
@@ -249,7 +239,7 @@ class PredictionScoringTests(unittest.TestCase):
             "NFC": results["seeds"]["NFC"][:1],
         }
 
-        score = lambda_app.score_prediction(perfect_prediction(), results)
+        score = scoring.score_prediction(perfect_prediction(), results)
 
         self.assertEqual(score["breakdown"]["exactSeeds"]["points"], 13)
         self.assertEqual(score["breakdown"]["exactSeeds"]["possible"], 13)
@@ -259,7 +249,7 @@ class PredictionScoringTests(unittest.TestCase):
         prediction["seeds"]["NFC"][6] = "Chicago Bears"
         results = completed_results()
 
-        score = lambda_app.score_prediction(prediction, results)
+        score = scoring.score_prediction(prediction, results)
 
         self.assertEqual(score["breakdown"]["wildCard"]["hits"], 6)
         self.assertEqual(score["breakdown"]["wildCard"]["points"], 30)
@@ -269,7 +259,7 @@ class PredictionScoringTests(unittest.TestCase):
         prediction["picks"]["NFC"]["div-1"] = "Seattle Seahawks"
         results = completed_results()
 
-        score = lambda_app.score_prediction(prediction, results)
+        score = scoring.score_prediction(prediction, results)
 
         self.assertEqual(score["breakdown"]["divisional"]["hits"], 3)
         self.assertEqual(score["breakdown"]["conferenceChampions"]["hits"], 2)
@@ -286,7 +276,7 @@ class PredictionScoringTests(unittest.TestCase):
             "superBowlChampion": "",
         }
 
-        score = lambda_app.score_prediction(perfect_prediction(), results)
+        score = scoring.score_prediction(perfect_prediction(), results)
 
         self.assertEqual(score["total"], 10)
         self.assertEqual(score["possible"], 10)
@@ -311,14 +301,14 @@ class PredictionScoringTests(unittest.TestCase):
         ])
         preseason = {"season": 2026}
         partial = {"season": 2026, "roundWinners": {"wildCard": ["Buffalo Bills"]}}
-        with mock.patch.object(lambda_app, "profiles_table", return_value=profiles), \
-             mock.patch.object(lambda_app, "predictions_table", return_value=predictions), \
-             mock.patch.object(lambda_app, "load_season_results", return_value=preseason):
-            before = lambda_app.build_leaderboard()
-        with mock.patch.object(lambda_app, "profiles_table", return_value=profiles), \
-             mock.patch.object(lambda_app, "predictions_table", return_value=predictions), \
-             mock.patch.object(lambda_app, "load_season_results", return_value=partial):
-            after = lambda_app.build_leaderboard()
+        with mock.patch.object(storage, "profiles_table", return_value=profiles), \
+             mock.patch.object(storage, "predictions_table", return_value=predictions), \
+             mock.patch.object(scoring, "load_season_results", return_value=preseason):
+            before = leaderboards.build_leaderboard()
+        with mock.patch.object(storage, "profiles_table", return_value=profiles), \
+             mock.patch.object(storage, "predictions_table", return_value=predictions), \
+             mock.patch.object(scoring, "load_season_results", return_value=partial):
+            after = leaderboards.build_leaderboard()
         self.assertEqual([entry["rank"] for entry in before["entries"]], [None, None])
         self.assertEqual(after["entries"][0]["leaderboardName"], "Alpha")
         self.assertEqual(after["entries"][0]["total"], 5)
@@ -331,15 +321,15 @@ class PredictionScoringTests(unittest.TestCase):
         profiles = FakeTable({"user#one": {"profileKey": "user#one", "recordType": "profile", "leaderboardName": "Alpha"}})
         predictions = FakeTable({"one": {"profileKey": "one", "picks": {"AFC": {"wc-2-7": "Miami Dolphins"}}}})
         results = {"season": 2026, "roundWinners": {"wildCard": ["Miami Dolphins"]}}
-        with mock.patch.object(lambda_app, "get_group", return_value={
+        with mock.patch.object(groups, "get_group", return_value={
                  "groupName": "Upsets", "scoringOption": "vegas"
              }), \
-             mock.patch.object(lambda_app, "is_group_member", return_value=True), \
-             mock.patch.object(lambda_app, "groups_table", return_value=group_rows), \
-             mock.patch.object(lambda_app, "profiles_table", return_value=profiles), \
-             mock.patch.object(lambda_app, "predictions_table", return_value=predictions), \
-             mock.patch.object(lambda_app, "load_season_results", return_value=results):
-            leaderboard = lambda_app.get_group_leaderboard("group", "one")
+             mock.patch.object(groups, "is_group_member", return_value=True), \
+             mock.patch.object(storage, "groups_table", return_value=group_rows), \
+             mock.patch.object(storage, "profiles_table", return_value=profiles), \
+             mock.patch.object(storage, "predictions_table", return_value=predictions), \
+             mock.patch.object(scoring, "load_season_results", return_value=results):
+            leaderboard = groups.get_group_leaderboard("group", "one")
         self.assertEqual(leaderboard["scoringOption"], "vegas")
         self.assertEqual(leaderboard["entries"][0]["total"], 7.0)
         self.assertEqual(leaderboard["entries"][0]["scores"]["vegas"]["total"], 7.0)

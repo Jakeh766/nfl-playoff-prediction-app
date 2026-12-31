@@ -88,7 +88,7 @@ def report(_config, _start, _end, *, preview_prefix=None):
             groups[group] = item.get("sports", ["nfl"])
             for sport in scoring:
                 if sport in groups[group]:
-                    # Match app.group_scoring_option: per-sport override, then
+                    # Match groups.group_scoring_option: per-sport override, then
                     # legacy shared mode, then Classic. Only vegas uses Upset Edge.
                     mode = item.get("scoringOptions", {}).get(sport, item.get("scoringOption", "classic"))
                     scoring[sport]["vegas" if mode == "vegas" else "classic"] += 1

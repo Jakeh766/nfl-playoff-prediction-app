@@ -64,7 +64,15 @@ static server.
 
 | File | Responsibility |
 | --- | --- |
-| `app.py` | API routes, request validation, profiles, groups, scoring, and win-total caching |
+| `app.py`, `api_utils.py` | Lambda entry point, authentication, API routes, and JSON handling |
+| `league.py` | Request-local sport, conferences, division membership, and prediction deadlines |
+| `predictions.py` | Bracket validation and saved predictions |
+| `profiles.py` | Public profiles and unique name reservations |
+| `groups.py` | Group settings, membership, commissioner actions, and season archives |
+| `scoring.py` | Season results and scoring for both sports and modes |
+| `leaderboards.py` | Standings, ranks, and public brackets |
+| `storage.py` | DynamoDB tables, paginated reads, and leaderboard cache invalidation |
+| `win_totals.py` | Win projections, caching, and fallback values |
 | `results_dispatcher.py` | Runs scheduled NFL and NBA ingestion independently |
 | `results_updater.py` | NFL results ingestion and guarded manual corrections |
 | `nba_results_updater.py` | NBA daily game ingestion, Play-In qualifiers, and series results |

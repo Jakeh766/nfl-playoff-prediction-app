@@ -12,7 +12,7 @@ do not require removing commits or manually deleting features before each releas
 | Behavior | Dev | Production | Source of truth |
 | --- | --- | --- | --- |
 | Randomize seeds and bracket | Available while picks are editable; also available on localhost | Hidden; the handler also refuses calls | `frontend/app.js` (`TEST_MODE`), `frontend/picks.js` (`randomizeBracket`) |
-| NFL picks after the deadline | Reopened for testing | Locked; API rejects saves with HTTP 423 | `backend/lambda/app.py` (`prediction_window`), `terraform/envs/prod/terraform.tfvars` |
+| NFL picks after the deadline | Reopened for testing | Locked; API rejects saves with HTTP 423 | `backend/lambda/league.py` (`prediction_window`), `terraform/envs/prod/terraform.tfvars` |
 | NBA picks | Follow the NBA deadline; no NFL testing override | Follow the NBA deadline | `backend/lambda/nba_season.json`, `frontend/sports.js` |
 | Demo participants and groups | Seeded by the dev workflow | Never seeded by the prod workflow | `.github/workflows/deploy-dev.yml`, `.github/workflows/deploy-prod.yml` |
 | Private admin analytics page and API | Available to dev Cognito admins | Available only to production Cognito admins; separate pool/group/cache/parameters | `terraform/modules/app/main.tf`, `terraform/modules/app/admin-analytics.tf`, `backend/lambda/admin_analytics.py` |

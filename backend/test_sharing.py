@@ -4,14 +4,15 @@ import json
 import unittest
 from unittest.mock import patch
 
-from test_auth import lambda_app as app, event, valid_prediction
+from lambda_test import app, leaderboards, league, scoring
+from test_auth import event, valid_prediction
 from test_nba import prediction as nba_prediction
 
 
 class SharingTests(unittest.TestCase):
     def test_pick_results_wait_for_series_and_follow_the_team_in_each_round(self):
-        token = app.SPORT.set("nba")
-        self.addCleanup(app.SPORT.reset, token)
+        token = league.SPORT.set("nba")
+        self.addCleanup(league.SPORT.reset, token)
         p = nba_prediction()
         west = p["picks"]["West"]
         winner = west["r1-1-8"]
@@ -19,10 +20,10 @@ class SharingTests(unittest.TestCase):
         results = {"seeds": p["seeds"], "roundWinners": {}, "processedGames": {
             "game": {"round": "wildCard", "teams": [winner, loser], "winner": winner},
         }}
-        pending = app.public_pick_results(p["picks"], results)
+        pending = leaderboards.public_pick_results(p["picks"], results)
         self.assertEqual(pending, {"West": {}, "East": {}})
         results["roundWinners"]["wildCard"] = [winner]
-        settled = app.public_pick_results(p["picks"], results)
+        settled = leaderboards.public_pick_results(p["picks"], results)
         self.assertEqual(settled["West"], {"r1-1-8": True, "r1-2-7": False})
         self.assertEqual(settled["East"], {})
         self.assertNotIn("superBowl", settled)
@@ -34,19 +35,19 @@ class SharingTests(unittest.TestCase):
             "wildCard": afc[1:4], "conferenceChampions": {"AFC": afc[0]},
             "superBowlChampion": p["picks"]["superBowl"],
         }}
-        statuses = app.public_pick_results(p["picks"], results)
+        statuses = leaderboards.public_pick_results(p["picks"], results)
         self.assertTrue(statuses["superBowl"])
         self.assertEqual(statuses["NFC"], {})
         self.assertEqual(statuses["AFC"]["conf"], p["picks"]["AFC"]["conf"] == afc[0])
-        for slot in app.first_round_games():
+        for slot in league.first_round_games():
             self.assertEqual(statuses["AFC"][slot], p["picks"]["AFC"][slot] in afc[1:4])
 
     def status(self, prediction, results, sport="nfl"):
-        token = app.SPORT.set(sport)
+        token = league.SPORT.set(sport)
         try:
-            return app.prediction_champion_status(prediction, results)
+            return leaderboards.prediction_champion_status(prediction, results)
         finally:
-            app.SPORT.reset(token)
+            league.SPORT.reset(token)
 
     def test_champion_status_requires_finalized_evidence_for_both_sports(self):
         for sport, prediction in (("nfl", valid_prediction()), ("nba", nba_prediction())):
@@ -86,13 +87,13 @@ class SharingTests(unittest.TestCase):
         prediction = valid_prediction()
         prediction.update(ownerId="PRIVATE", profileKey="PRIVATE", email="PRIVATE", inviteCode="PRIVATE", groupName="PRIVATE")
         profile = {"leaderboardName": "JakeH", "email": "PRIVATE", "profileKey": "PRIVATE"}
-        with patch.object(app, "load_season_results", return_value={"season": 2026}), \
-                patch.object(app, "score_prediction", return_value={"status": "Results unavailable", "regularSeason": 0, "playoffs": 0, "total": 0, "possible": 0, "maximum": 300}):
-            bracket = app.public_bracket(profile, prediction)
+        with patch.object(scoring, "load_season_results", return_value={"season": 2026}), \
+                patch.object(scoring, "score_prediction", return_value={"status": "Results unavailable", "regularSeason": 0, "playoffs": 0, "total": 0, "possible": 0, "maximum": 300}):
+            bracket = leaderboards.public_bracket(profile, prediction)
         self.assertNotIn("PRIVATE", json.dumps(bracket))
         self.assertEqual(bracket["season"], 2026)
         self.assertIsNone(bracket["championStatus"])
-        with patch.object(app, "get_public_bracket", return_value=bracket):
+        with patch.object(leaderboards, "get_public_bracket", return_value=bracket):
             response = app.handler(event("GET", user_id=None, path="/api/leaderboard/JakeH/bracket"), None)
         self.assertEqual(response["statusCode"], 200)
         self.assertEqual(json.loads(response["body"]), bracket)

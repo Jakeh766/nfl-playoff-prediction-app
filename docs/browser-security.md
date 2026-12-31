@@ -1,7 +1,7 @@
 # Bracket and browser security
 
 The API validates submissions independently of the browser. NFL team and division
-membership lives in `backend/lambda/app.py`; seeds 1–4 must be the four division
+membership lives in `backend/lambda/league.py`; seeds 1–4 must be the four division
 winners, with three distinct wild cards at seeds 5–7. Each winner must belong to
 its reconstructed game. The Divisional round reseeds surviving teams, pairing
 the first seed with the lowest surviving seed. Conference champions determine

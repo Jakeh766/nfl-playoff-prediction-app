@@ -1,6 +1,5 @@
 """Untrusted API submissions must never persist invalid bracket state."""
 import copy
-import importlib.util
 import itertools
 import json
 import subprocess
@@ -8,12 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from lambda_test import app, league, profiles, scoring, storage
 from test_auth import event, valid_prediction
 from test_nba import prediction as nba_prediction
-
-spec = importlib.util.spec_from_file_location("bracket_security_app", Path(__file__).parent / "lambda/app.py")
-app = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(app)
 
 
 class PredictionSecurityTests(unittest.TestCase):
@@ -22,10 +18,10 @@ class PredictionSecurityTests(unittest.TestCase):
         if raw:
             request["body"] = candidate
         table = Mock()
-        with patch.object(app, "predictions_table", return_value=table), \
-                patch.object(app, "get_profile", return_value={"leaderboardName": "Player"}), \
-                patch.object(app, "prediction_window", return_value={"locked": False}), \
-                patch.object(app, "score_prediction", return_value={}):
+        with patch.object(storage, "predictions_table", return_value=table), \
+                patch.object(profiles, "get_profile", return_value={"leaderboardName": "Player"}), \
+                patch.object(league, "prediction_window", return_value={"locked": False}), \
+                patch.object(scoring, "score_prediction", return_value={}):
             result = app.handler(request, None)
         return result, table
 
@@ -37,8 +33,8 @@ class PredictionSecurityTests(unittest.TestCase):
                 saved = table.put_item.call_args.kwargs["Item"]
                 for key, value in candidate.items():
                     self.assertEqual(saved[key], value)
-                with patch.object(app, "predictions_table", return_value=table), \
-                        patch.object(app, "score_prediction", return_value={}):
+                with patch.object(storage, "predictions_table", return_value=table), \
+                        patch.object(scoring, "score_prediction", return_value={}):
                     table.get_item.return_value = {"Item": saved}
                     reopened = app.handler(event("GET", sport=sport), None)
                 self.assertEqual(reopened["statusCode"], 200)

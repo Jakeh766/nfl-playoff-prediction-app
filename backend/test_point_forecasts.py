@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from test_forecast import app, complete, fixture, forecast, model, outcome, schedule
+from lambda_test import league, scoring, storage
+from test_forecast import complete, fixture, forecast, model, outcome, schedule
 import forecast_tracking as tracking
 from forecast_standings import Standings
 
@@ -81,11 +82,11 @@ class StandingsTests(unittest.TestCase):
 
 class WeeklyTests(unittest.TestCase):
     def setUp(self):
-        token = app.SPORT.set("nfl")
-        self.addCleanup(app.SPORT.reset, token)
+        token = league.SPORT.set("nfl")
+        self.addCleanup(league.SPORT.reset, token)
 
     def capture(self, sport, picks):
-        app.SPORT.set(sport)
+        league.SPORT.set(sport)
         snapshot = forecast.pack(sport, [outcome(picks)], [])
         snapshot.update(updatedAt="2026-12-31T10:00:00+00:00", lines=1, model="test")
         table = Mock()
@@ -116,12 +117,12 @@ class WeeklyTests(unittest.TestCase):
             late = int(datetime(2027, 1, 2, tzinfo=timezone.utc).timestamp() * 1000)
             cohort = [pick, dict(pick, savedAt=late), dict(pick, profileKey="demo-user-01"),
                       dict(pick, season=2015), dict(pick, bracketBuilt=False)]
-            report = tracking.measure(app, sport, actual, history["weeks"], cohort)
+            report = tracking.measure(sport, actual, history["weeks"], cohort)
             self.assertNotIn("private-entry", str(report))
             self.assertEqual([x["classic"]["count"] for x in report.values()], [1, 2])
             for mode in ("classic", "vegas"):
-                expected = app.score_prediction(pick, complete(pick), mode)["total"]
-                final = app.score_prediction(pick, actual, mode)["total"]
+                expected = scoring.score_prediction(pick, complete(pick), mode)["total"]
+                final = scoring.score_prediction(pick, actual, mode)["total"]
                 for week in report.values():
                     self.assertAlmostEqual(week[mode]["mae"], expected - final)
                     self.assertAlmostEqual(week[mode]["bias"], expected - final)
@@ -135,17 +136,17 @@ class WeeklyTests(unittest.TestCase):
         cache.get_item.return_value = {}
         table = Mock()
         table.get_item.return_value = {"Item": history}
-        with patch.object(app, "cache_table", return_value=cache), \
-             patch.object(app, "results_table", return_value=table), \
-             patch.object(app, "predictions_table", return_value=Mock()), \
-             patch.object(app, "scan_all", return_value=[pick]) as scan:
-            tracking.settle(app, "nfl", {"season": 2026})
+        with patch.object(storage, "cache_table", return_value=cache), \
+             patch.object(storage, "results_table", return_value=table), \
+             patch.object(storage, "predictions_table", return_value=Mock()), \
+             patch.object(storage, "scan_all", return_value=[pick]) as scan:
+            tracking.settle("nfl", {"season": 2026})
             scan.assert_not_called()
-            tracking.settle(app, "nfl", results)
+            tracking.settle("nfl", results)
             cache.get_item.return_value = {"Item": cache.put_item.call_args.kwargs["Item"]}
-            tracking.settle(app, "nfl", results)
+            tracking.settle("nfl", results)
             self.assertEqual(scan.call_count, 1)
             changed = copy.deepcopy(results)
             changed["roundWinners"]["wildCard"].pop()
-            tracking.settle(app, "nfl", changed)
+            tracking.settle("nfl", changed)
             self.assertEqual(scan.call_count, 2)

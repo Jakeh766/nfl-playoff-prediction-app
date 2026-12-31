@@ -4,28 +4,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.util
-import sys
-import types
 import unittest
-from pathlib import Path
 from unittest import mock
 
-
-sys.modules.setdefault("boto3", types.SimpleNamespace(resource=lambda _name: None))
-LAMBDA_DIR = Path(__file__).parent / "lambda"
-
-
-def load_module(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, LAMBDA_DIR / filename)
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader
-    spec.loader.exec_module(module)
-    return module
-
-
-updater = load_module("nfl_results_updater", "results_updater.py")
-scoring = load_module("nfl_results_scoring", "app.py")
+from lambda_test import LAMBDA_DIR, scoring
+import results_updater as updater
 
 
 def game(

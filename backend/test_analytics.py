@@ -2,24 +2,14 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
-import sys
-import types
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
-from pathlib import Path
 from unittest.mock import patch
 
-
-sys.modules.setdefault("boto3", types.SimpleNamespace(resource=lambda _name: None))
-MODULE_PATH = Path(__file__).parent / "lambda" / "app.py"
-SPEC = importlib.util.spec_from_file_location("nfl_lambda_analytics", MODULE_PATH)
-lambda_app = importlib.util.module_from_spec(SPEC)
-assert SPEC.loader
-SPEC.loader.exec_module(lambda_app)
+from lambda_test import app
 
 
 def analytics_event(body):
@@ -37,11 +27,11 @@ class AnalyticsTests(unittest.TestCase):
         event["headers"] = headers or {}
         event["requestContext"]["http"].update(sourceIp="192.0.2.1", userAgent="PRIVATE")
         with patch.dict(os.environ, {"ENVIRONMENT": environment}), redirect_stdout(output):
-            result = lambda_app.handler(event, None)
+            result = app.handler(event, None)
         return result, output.getvalue()
 
     def test_all_product_events_accept_identifier_free_payloads(self):
-        for name in lambda_app.ANALYTICS_EVENTS:
+        for name in app.ANALYTICS_EVENTS:
             body = {"event": name, "page": "/picks"}
             if name in {"bracket_created", "bracket_completed", "prediction_saved"}:
                 body["bracketType"] = "nba"
