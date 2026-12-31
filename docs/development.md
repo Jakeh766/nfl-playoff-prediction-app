@@ -99,6 +99,10 @@ Cognito handles sign-in directly. Verification and password recovery stay in
 the app. The Node email Lambda decrypts Cognito messages and sends them through
 Resend.
 
+Edit NFL alignment in `backend/lambda/league.py`, then run
+`.\.venv\Scripts\python.exe scripts\sync_nfl_teams.py` to refresh the static
+browser copy. The backend checks compare both lookup directions with the browser.
+
 ## Saved data and history
 
 DynamoDB holds predictions, public profiles, groups, results, and caches.
