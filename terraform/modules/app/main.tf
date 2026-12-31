@@ -54,6 +54,14 @@ locals {
       source       = "${var.frontend_dir}/groups.html"
       content_type = "text/html; charset=utf-8"
     }
+    "group-members.js" = {
+      source       = "${var.frontend_dir}/group-members.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "group-settings.js" = {
+      source       = "${var.frontend_dir}/group-settings.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
     "groups.js" = {
       source       = "${var.frontend_dir}/groups.js"
       content_type = "application/javascript; charset=utf-8"
@@ -142,6 +150,18 @@ locals {
       source       = "${var.frontend_dir}/leaderboard.js"
       content_type = "application/javascript; charset=utf-8"
     }
+    "editor-state.js" = {
+      source       = "${var.frontend_dir}/editor-state.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "seed-picker.js" = {
+      source       = "${var.frontend_dir}/seed-picker.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "bracket-view.js" = {
+      source       = "${var.frontend_dir}/bracket-view.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
     "picks.js" = {
       source       = "${var.frontend_dir}/picks.js"
       content_type = "application/javascript; charset=utf-8"
@@ -157,6 +177,34 @@ locals {
     "monitoring.js" = {
       source       = "${var.frontend_dir}/monitoring.js"
       content_type = "application/javascript; charset=utf-8"
+    }
+    "bracket.css" = {
+      source       = "${var.frontend_dir}/bracket.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "editor.css" = {
+      source       = "${var.frontend_dir}/editor.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "groups.css" = {
+      source       = "${var.frontend_dir}/groups.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "home.css" = {
+      source       = "${var.frontend_dir}/home.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "public-bracket.css" = {
+      source       = "${var.frontend_dir}/public-bracket.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "scoring.css" = {
+      source       = "${var.frontend_dir}/scoring.css"
+      content_type = "text/css; charset=utf-8"
+    }
+    "standings.css" = {
+      source       = "${var.frontend_dir}/standings.css"
+      content_type = "text/css; charset=utf-8"
     }
     "styles.css" = {
       source       = "${var.frontend_dir}/styles.css"
@@ -194,6 +242,18 @@ locals {
     "admin/analytics" = {
       source       = "${var.frontend_dir}/admin-analytics.html"
       content_type = "text/html; charset=utf-8"
+    }
+    "admin-report-data.js" = {
+      source       = "${var.frontend_dir}/admin-report-data.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "admin-charts.js" = {
+      source       = "${var.frontend_dir}/admin-charts.js"
+      content_type = "application/javascript; charset=utf-8"
+    }
+    "admin-reports.js" = {
+      source       = "${var.frontend_dir}/admin-reports.js"
+      content_type = "application/javascript; charset=utf-8"
     }
     "admin-analytics.js" = {
       source       = "${var.frontend_dir}/admin-analytics.js"

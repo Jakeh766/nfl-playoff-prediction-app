@@ -1,8 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const path = require("node:path");
 const vm = require("node:vm");
-const source = fs.readFileSync(`${__dirname}/../frontend/picks.js`, "utf8");
+const editorScripts = ["editor-state.js", "seed-picker.js", "bracket-view.js", "picks.js"]
+  .map(file => fs.readFileSync(path.join(__dirname, "../frontend", file), "utf8"));
 const historySource = fs.readFileSync(`${__dirname}/../frontend/editor-history.js`, "utf8");
 const locks = fs.readFileSync(`${__dirname}/../frontend/prediction-window.js`, "utf8");
 
@@ -47,7 +49,7 @@ function boot({ useBracketRules = false } = {}) {
       calls.push({ path, options });
       return { ...JSON.parse(options.body), savedAt: record.savedAt + 60_000 };
     } });
-  vm.runInContext(source, sandbox);
+  for (const script of editorScripts) vm.runInContext(script, sandbox);
   vm.runInContext(historySource, sandbox);
   vm.runInContext(locks, sandbox);
   sandbox.renderSeedSelectors = () => {};
@@ -56,6 +58,7 @@ function boot({ useBracketRules = false } = {}) {
     sandbox.renderConferenceSeeds = () => {};
     sandbox.renderConferenceBracket = () => {};
   } else {
+    sandbox.clearInvalidDownstreamPicks = () => {};
     sandbox.renderBracket = () => {};
     sandbox.validateSeeding = () => "";
     sandbox.allGamesPicked = () => true;
@@ -93,6 +96,25 @@ function seededEditor(nba = false) {
   assert.equal(sandbox.allGamesPicked(), true);
   return app;
 }
+
+test("a changed pick invalidates downstream winners before the bracket is redrawn", () => {
+  for (const nba of [false, true]) {
+    const { sandbox, state } = seededEditor(nba);
+    const [side, other] = sandbox.CONFERENCES;
+    const first = sandbox.getConferenceGames(side).wildCard[0];
+    sandbox.recordGameWinner(side, first.id, first.teams[1].name, false);
+    assert.equal(state.picks[side][first.id], first.teams[1].name);
+    assert.deepEqual(state.picks[other], state.savedPrediction.picks[other]);
+    if (nba) {
+      assert.equal(state.picks[side].conf, undefined);
+      assert.equal(state.picks.superBowl, "");
+    } else {
+      // The top seed still advances after a change in its opponent.
+      assert.equal(state.picks[side].conf, "AFC1");
+      assert.equal(state.picks[side]["div-2"], undefined);
+    }
+  }
+});
 
 test("the last NFL winner requires an explicit pick and undoes separately", () => {
   for (let vacant = 0; vacant < 4; vacant++) {

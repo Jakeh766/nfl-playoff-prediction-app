@@ -1,6 +1,5 @@
 """Untrusted API submissions must never persist invalid bracket state."""
 import copy
-import importlib.util
 import itertools
 import json
 import subprocess
@@ -8,12 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from lambda_test import app, league, profiles, scoring, storage
 from test_auth import event, valid_prediction
 from test_nba import prediction as nba_prediction
-
-spec = importlib.util.spec_from_file_location("bracket_security_app", Path(__file__).parent / "lambda/app.py")
-app = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(app)
 
 
 class PredictionSecurityTests(unittest.TestCase):
@@ -22,10 +18,10 @@ class PredictionSecurityTests(unittest.TestCase):
         if raw:
             request["body"] = candidate
         table = Mock()
-        with patch.object(app, "predictions_table", return_value=table), \
-                patch.object(app, "get_profile", return_value={"leaderboardName": "Player"}), \
-                patch.object(app, "prediction_window", return_value={"locked": False}), \
-                patch.object(app, "score_prediction", return_value={}):
+        with patch.object(storage, "predictions_table", return_value=table), \
+                patch.object(profiles, "get_profile", return_value={"leaderboardName": "Player"}), \
+                patch.object(league, "prediction_window", return_value={"locked": False}), \
+                patch.object(scoring, "score_prediction", return_value={}):
             result = app.handler(request, None)
         return result, table
 
@@ -37,28 +33,48 @@ class PredictionSecurityTests(unittest.TestCase):
                 saved = table.put_item.call_args.kwargs["Item"]
                 for key, value in candidate.items():
                     self.assertEqual(saved[key], value)
-                with patch.object(app, "predictions_table", return_value=table), \
-                        patch.object(app, "score_prediction", return_value={}):
+                with patch.object(storage, "predictions_table", return_value=table), \
+                        patch.object(scoring, "score_prediction", return_value={}):
                     table.get_item.return_value = {"Item": saved}
                     reopened = app.handler(event("GET", sport=sport), None)
                 self.assertEqual(reopened["statusCode"], 200)
                 self.assertEqual(json.loads(reopened["body"])["picks"], candidate["picks"])
 
-    def test_new_nba_bracket_uses_actual_frontend_division_initializer(self):
-        # Exercise the frontend's wire shape, not only the canonical saved record.
+    def frontend_teams(self, sport):
         script = r'''
 const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync("frontend/teams.js", "utf8");
-const context = vm.createContext({ IS_NBA: true });
-vm.runInContext(source.slice(source.indexOf("function createEmptyDivisionWinners()"),
-  source.indexOf("function getTeamNickname(")), context);
-process.stdout.write(JSON.stringify(context.createEmptyDivisionWinners()));
+const context = vm.createContext({
+  window: { location: { search: '?sport=' + process.argv[1] } },
+  document: { body: { dataset: {} } }, URLSearchParams,
+});
+for (const file of ['sports.js', 'teams.js']) {
+  vm.runInContext(fs.readFileSync('frontend/' + file, 'utf8'), context, { filename: file });
+}
+process.stdout.write(vm.runInContext(`JSON.stringify({
+  TEAMS, TEAM_DIVISIONS, DIVISION_TEAMS, empty: createEmptyDivisionWinners()
+})`, context));
 '''
-        result = subprocess.run(["node", "-e", script], cwd=Path(__file__).resolve().parent.parent,
+        result = subprocess.run(["node", "-e", script, sport], cwd=Path(__file__).resolve().parent.parent,
                                 capture_output=True, text=True, timeout=10, check=True)
+        return json.loads(result.stdout)
+
+    def test_browser_and_ingestion_use_server_nfl_alignment(self):
+        import results_updater
+        data = self.frontend_teams("nfl")
+        self.assertEqual(data["DIVISION_TEAMS"], json.loads(json.dumps(league.NFL_DIVISIONS)),
+                         "Run scripts/sync_nfl_teams.py to refresh the browser teams")
+        self.assertEqual(len(results_updater.TEAM_INFO), 32)
+        self.assertEqual(data["TEAM_DIVISIONS"], {
+            team: f"{conf} {div}" for team, (conf, div) in results_updater.TEAM_INFO.items()
+        })
+        for conf, divisions in league.NFL_DIVISIONS.items():
+            self.assertEqual(data["TEAMS"][conf], sorted(itertools.chain.from_iterable(divisions.values())))
+            self.assertEqual(data["empty"][conf], dict.fromkeys(divisions, ""))
+
+    def test_new_nba_bracket_uses_actual_frontend_division_initializer(self):
         candidate = nba_prediction()
-        candidate["divisionWinners"] = json.loads(result.stdout)
+        candidate["divisionWinners"] = self.frontend_teams("nba")["empty"]
         response, table = self.submit(candidate, "nba")
         self.assertEqual(response["statusCode"], 200, response)
         self.assertEqual(table.put_item.call_args.kwargs["Item"]["divisionWinners"], {})

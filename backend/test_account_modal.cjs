@@ -1,14 +1,8 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const appSource = require("./frontend-source.cjs")("app.js");
-const start = appSource.indexOf("function setAccountModalBackgroundInert(");
-const end = appSource.indexOf("\nfunction openAccountModal(", start);
-assert.ok(start >= 0 && end > start, "account modal background handler exists");
-const handlerSource = appSource.slice(start, end);
+const { load } = require("./frontend-source.cjs");
 
 function makeElement(id, tagName, inert = false) {
   return { id, tagName, inert, dataset: {} };
@@ -34,8 +28,8 @@ test("account modal leaves password-manager UI outside the page interactive", ()
       }));
     },
   };
-  const context = vm.createContext({ document });
-  vm.runInContext(handlerSource, context);
+  const context = vm.createContext({ document, elements: { accountDialog: { addEventListener() {} } } });
+  load(context, "ui.js");
 
   vm.runInContext("setAccountModalBackgroundInert(true)", context);
   for (const element of [header, main, toast, footer]) {
@@ -48,4 +42,25 @@ test("account modal leaves password-manager UI outside the page interactive", ()
   for (const element of [header, main, toast]) assert.equal(element.inert, false);
   assert.equal(footer.inert, true, "pre-existing inert state is preserved");
   assert.equal(extensionOverlay.inert, false);
+});
+
+test("password visibility keeps the password and announces the next action", () => {
+  const input = { type: "password", value: "test-password" };
+  const attributes = { "aria-controls": "login-password" };
+  const toggle = {
+    getAttribute: name => attributes[name],
+    setAttribute: (name, value) => { attributes[name] = value; },
+  };
+  const context = vm.createContext({
+    document: { getElementById: id => id === "login-password" ? input : null },
+    elements: { accountDialog: { addEventListener() {} } },
+  });
+  load(context, "ui.js");
+  for (const visible of [true, false]) {
+    context.setPasswordVisibility(toggle, visible);
+    assert.equal(input.type, visible ? "text" : "password");
+    assert.equal(input.value, "test-password");
+    assert.equal(attributes["aria-label"], visible ? "Hide password" : "Show password");
+    assert.equal(attributes["aria-pressed"], String(visible));
+  }
 });

@@ -16,6 +16,8 @@ from urllib.request import Request, urlopen
 
 import boto3
 
+from league import NFL_DIVISIONS
+
 
 LOGGER = logging.getLogger(__name__)
 LOGGER.setLevel(logging.INFO)
@@ -34,44 +36,15 @@ STANDINGS_URL = (
     + f"?season={SEASON}&seasontype=2&type=3&level=2&sort=playoffseed:asc"
 )
 
-TEAM_INFO = {
-    "Arizona Cardinals": ("NFC", "West"),
-    "Atlanta Falcons": ("NFC", "South"),
-    "Baltimore Ravens": ("AFC", "North"),
-    "Buffalo Bills": ("AFC", "East"),
-    "Carolina Panthers": ("NFC", "South"),
-    "Chicago Bears": ("NFC", "North"),
-    "Cincinnati Bengals": ("AFC", "North"),
-    "Cleveland Browns": ("AFC", "North"),
-    "Dallas Cowboys": ("NFC", "East"),
-    "Denver Broncos": ("AFC", "West"),
-    "Detroit Lions": ("NFC", "North"),
-    "Green Bay Packers": ("NFC", "North"),
-    "Houston Texans": ("AFC", "South"),
-    "Indianapolis Colts": ("AFC", "South"),
-    "Jacksonville Jaguars": ("AFC", "South"),
-    "Kansas City Chiefs": ("AFC", "West"),
-    "Las Vegas Raiders": ("AFC", "West"),
-    "Los Angeles Chargers": ("AFC", "West"),
-    "Los Angeles Rams": ("NFC", "West"),
-    "Miami Dolphins": ("AFC", "East"),
-    "Minnesota Vikings": ("NFC", "North"),
-    "New England Patriots": ("AFC", "East"),
-    "New Orleans Saints": ("NFC", "South"),
-    "New York Giants": ("NFC", "East"),
-    "New York Jets": ("AFC", "East"),
-    "Philadelphia Eagles": ("NFC", "East"),
-    "Pittsburgh Steelers": ("AFC", "North"),
-    "San Francisco 49ers": ("NFC", "West"),
-    "Seattle Seahawks": ("NFC", "West"),
-    "Tampa Bay Buccaneers": ("NFC", "South"),
-    "Tennessee Titans": ("AFC", "South"),
-    "Washington Commanders": ("NFC", "East"),
-}
+TEAM_INFO = dict(sorted(
+    (team, (conference, division))
+    for conference, divisions in NFL_DIVISIONS.items()
+    for division, teams in divisions.items()
+    for team in teams
+))
 
 TEAM_ALIASES = {
     **{name.casefold(): name for name in TEAM_INFO},
-    "jacksonville jaguars": "Jacksonville Jaguars",
     "la chargers": "Los Angeles Chargers",
     "la rams": "Los Angeles Rams",
     "oakland raiders": "Las Vegas Raiders",

@@ -5,16 +5,12 @@ from array import array
 from collections import defaultdict
 from datetime import datetime, timezone
 from functools import lru_cache
-from pathlib import Path
 from struct import pack as floats, unpack
 
 import ceiling
-
-
-@lru_cache(maxsize=2)
-def frozen(sport):
-    file = "nba_season.json" if sport == "nba" else "scoring_odds.json"
-    return json.loads(Path(__file__).with_name(file).read_text(encoding="utf-8"))
+import league
+import scoring
+from scoring import frozen_odds as frozen
 
 
 def result_key(results):
@@ -81,21 +77,23 @@ def index_samples(sport, count, samples, weights):
     return weights, hits, odds
 
 
-def awards(prediction, exact, first):
+def awards(prediction, sport):
     """Score each pick by team and round, even when the opponent changes."""
+    rules = scoring.scoring_rules(sport)
+    exact = scoring.exact_seed_values(sport)
     for conf, teams in prediction.get("seeds", {}).items():
         for i, team in enumerate(teams[:len(exact)]):
-            yield "field", team, 5
+            yield "field", team, rules["playoffField"]["points"]
             yield i, team, exact[i]
         for team in prediction.get("divisionWinners", {}).get(conf, {}).values():
-            yield "division", team, 5
+            yield "division", team, rules["divisionWinners"]["points"]
         picks = prediction.get("picks", {}).get(conf, {})
-        for game in first:
-            yield "first", picks.get(game), 5
+        for game in league.first_round_games(sport):
+            yield "first", picks.get(game), rules["wildCard"]["points"]
         for game in ("div-1", "div-2"):
-            yield "second", picks.get(game), 10
-        yield "conference", picks.get("conf"), 20
-    yield "title", prediction.get("picks", {}).get("superBowl"), 40
+            yield "second", picks.get(game), rules["divisional"]["points"]
+        yield "conference", picks.get("conf"), rules["conferenceChampions"]["points"]
+    yield "title", prediction.get("picks", {}).get("superBowl"), rules["superBowlChampion"]["points"]
 
 
 def point_values(choices, sport, mode, totals):
@@ -103,17 +101,15 @@ def point_values(choices, sport, mode, totals):
     for slot, team, base in choices:
         if not team:
             continue
-        multiplier = 100
-        if mode == "vegas":
-            multiplier = round(100 + ((41 - totals[team]) * 2 if sport == "nba" else (8.5 - totals[team]) * 10))
-        yield (slot, team), base * multiplier
+        points = scoring.upset_edge_points(sport, team, base, totals) if mode == "vegas" else base
+        yield (slot, team), int(points * 100)
 
 
 def expected_points(values, odds):
     return round(sum(odds.get(key, 0) * cents for key, cents in values) / 100, 2)
 
 
-def attach(table, sport, results, entries, predictions, exact, first, group):
+def attach(table, sport, results, entries, predictions, group):
     """Return only aggregate estimates. Never read provider APIs on a page request."""
     finished = results.get("roundWinners", {}).get("superBowlChampion")
     if finished:
@@ -136,11 +132,12 @@ def attach(table, sport, results, entries, predictions, exact, first, group):
     games = {frozenset((a, b)): winner for a, b, winner in (item or {}).get("playInResults", [])}
     config = frozen(sport)
     conferences = ("East", "West") if sport == "nba" else ("AFC", "NFC")
+    exact = scoring.exact_seed_values(sport)
     provisional = not all(len(s := results.get("seeds", {}).get(c, [])) == len(exact) and all(s)
                           for c in conferences)
     estimates, standings = [], []
     for entry, prediction in zip(entries, predictions):
-        choices = list(awards(prediction, exact, first))
+        choices = list(awards(prediction, sport))
         for mode, score in entry["scores"].items():
             values = list(point_values(choices, sport, mode, config["totals"]))
             maximum = ceiling.maximum(sport, prediction, results, dict(values), games, config.get("teams"))

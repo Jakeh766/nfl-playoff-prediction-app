@@ -7,9 +7,13 @@ implementation uses native ES modules loaded only when someone opens a card.
 
 ## Responsibilities and loading
 
+Home covers both the NFL and NBA homepages. Main pages include every page
+except admin analytics.
+
 | File | Responsibility | Pages |
 | --- | --- | --- |
 | `sports.js`, `shell.js` | Sport context, routes, navigation, shared dialog markup | Main pages |
+| `auth-config.js` | Environment-specific sign-in configuration | All pages |
 | `teams.js` | Team data, colors, logos, empty division selections, environment flags | Main pages |
 | `app.js` | Shared state and DOM references | Main pages |
 | `ui.js` | Account modal focus, password visibility, toast, field validation | Main pages |
@@ -17,24 +21,53 @@ implementation uses native ES modules loaded only when someone opens a card.
 | `api.js` | Public/protected requests, sport overrides, expired-session handling | Main pages |
 | `group-navigation.js` | Membership count and Groups navigation | Main pages |
 | `group-actions.js` | Create/join group and private invitations | Home, Groups |
-| `groups.js` | Group directory, standings/history, commissioner settings and membership | Groups |
+| `groups.js` | Group directory, standings and history | Groups |
+| `group-members.js` | Member list, removal, commissioner transfer, and leaving | Groups |
+| `group-settings.js` | Settings panel, competition rules, invitations and deletion | Groups |
 | `prediction-window.js` | Lock state, local deadline and lock timer | Home, My Picks |
 | `bracket.js` | NFL reseeding and NBA fixed bracket rules shared by editable/public brackets | Home, My Picks, Leaderboard, Groups |
 | `standings.js` | Shared ranking, sorting, score formatting and season status | Home, My Picks, Leaderboard, Groups |
 | `leaderboard-table.js` | Shared public/private standings table | Home, Leaderboard, Groups |
 | `public-bracket.js` | Read-only bracket rendering and public links | Home, Leaderboard, Groups |
 | `leaderboard.js` | Public leaderboard fetching, page rendering and local fixtures | Home, Leaderboard |
-| `picks.js` | Editable seeds/bracket and saved predictions | My Picks |
+| `scoring.js` | Sport-specific scoring rules and examples | Scoring |
+| `admin-analytics.js` | Admin authentication, source selection, requests, and retries | Admin analytics |
+| `admin-report-data.js` | Report calculations, trend scales, and retry decisions | Admin analytics |
+| `admin-reports.js`, `admin-charts.js` | Provider panels, tables, and interactive charts | Admin analytics |
+| `picks.js` | Editor actions, navigation, and saving predictions | My Picks |
+| `editor-state.js` | Seed edits, validation, downstream winners and snapshot comparison | My Picks |
+| `seed-picker.js` | Seed menus, keyboard navigation, and drag controls | My Picks |
+| `bracket-view.js` | Editable game cards and championship rendering | My Picks |
 | `editor-history.js` | Undo, browser drafts and saved bracket recovery | My Picks |
 | `share-entry.js` | Small adapter that fetches public data and lazily loads sharing | Home, My Picks, Leaderboard, Groups |
 | `sharing.js` | Accessible preview dialog, native sharing, download, link copy | On demand |
 | `share-model.js` | Public-field allowlist, shared bracket-rule adapter, public URL, share capability fallback | On demand |
 | `share-card.js` | Full bracket 2400×1260 canvas/PNG renderer | On demand |
-| `monitoring.js`, `goatcounter.js`, `engagement.js` | Existing guarded analytics | Existing page placement |
+| `monitoring.js`, `goatcounter.js`, `engagement.js` | Guarded analytics collection | Main pages |
 | `bootstrap.js` | Page-aware event binding and initialization | Main pages |
 
 Admin analytics keeps its separate authentication and page entry point. No
 framework, bundler, dependency installation, or build step was added.
+
+## Stylesheets
+
+Every page loads `styles.css` first for theme variables, navigation, dialogs,
+shared controls, and the footer. Keep responsive and dark mode rules alongside
+the component they affect.
+
+| Stylesheet | Pages |
+| --- | --- |
+| `bracket.css` | Shared team labels and conference headers on Home, My Picks, Leaderboard, and Groups |
+| `editor.css` | Seed controls and editable bracket on My Picks |
+| `standings.css`, `public-bracket.css` | Standings and read-only brackets on Home, Leaderboard, and Groups |
+| `home.css` | Season opener and personal standings on both homepages |
+| `groups.css` | Group directory, settings, members, and history on Groups |
+| `scoring.css` | Scoring tabs and points tables on Scoring |
+| `admin-analytics.css` | Private reports on Admin analytics |
+
+Link new stylesheets and scripts in the relevant HTML with a numeric `?v=`
+suffix and register them in `terraform/modules/app/main.tf`. Deployment replaces
+the number with the release version.
 
 ## Editor recovery and standings
 

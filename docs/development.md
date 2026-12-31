@@ -45,21 +45,11 @@ folder and the Terraform executable. Tests do not require live AWS access.
 
 ## Frontend code map
 
-Pages load ordinary scripts in order, without a build step or module bundler.
-They share globals such as `state`, `elements`, and sport configuration, so
-check the script tags in the relevant HTML before moving a function.
-
-| File | Responsibility |
-| --- | --- |
-| `sports.js` | Sport selection, conferences, NBA preview data, and sport-aware links |
-| `app.js` | Shared state, account forms, Cognito sessions, and API requests |
-| `shell.js` | Navigation and shared page layout behavior |
-| `picks.js` | Bracket building, team selection, saved picks, and win projections |
-| `leaderboard.js` | Public standings, private groups, invites, and group management |
-| `scoring.js` | Scoring-page content |
-| `bootstrap.js` | Connects controls to handlers and starts the relevant page |
-| `monitoring.js`, `goatcounter.js`, `engagement.js` | Guarded analytics collection |
-| `admin-analytics.js` | Private admin reports |
+See [frontend modules and sharing](frontend-modules.md#responsibilities-and-loading)
+for each script's responsibilities and the pages that load it. Most scripts
+share globals such as `state`, `elements`, and sport configuration. Check the
+script order in the relevant HTML before moving a function. The sharing dialog
+loads its own ES modules on demand.
 
 When adding a frontend asset, check the explicit upload manifest in
 `terraform/modules/app/main.tf`. The deployment regression test verifies that
@@ -74,11 +64,23 @@ static server.
 
 | File | Responsibility |
 | --- | --- |
-| `app.py` | API routes, request validation, profiles, groups, scoring, and win-total caching |
+| `app.py`, `api_utils.py` | Lambda entry point, authentication, API routes, and JSON handling |
+| `league.py` | Request-local sport, conferences, division membership, and prediction deadlines |
+| `predictions.py` | Bracket validation and saved predictions |
+| `profiles.py` | Public profiles and unique name reservations |
+| `groups.py` | Group settings, membership, commissioner actions, and season archives |
+| `scoring.py` | Season results and scoring for both sports and modes |
+| `leaderboards.py` | Standings, ranks, and public brackets |
+| `storage.py` | DynamoDB tables, paginated reads, and leaderboard cache invalidation |
+| `win_totals.py` | Win projections, caching, and fallback values |
 | `results_dispatcher.py` | Runs scheduled NFL and NBA ingestion independently |
 | `results_updater.py` | NFL results ingestion and guarded manual corrections |
 | `nba_results_updater.py` | NBA daily game ingestion, Play-In qualifiers, and series results |
+| `forecast_model.py`, `forecast_ratings.py`, `forecast_standings.py` | Season simulations, team ratings, and simulated standings |
+| `forecast.py`, `ceiling.py` | Projected points, group win probabilities, and maximum attainable scores |
+| `forecast_tracking.py` | Weekly forecast snapshots and end-of-season accuracy |
 | `admin_analytics.py` | Admin authorization and report caching |
+| `season_analytics.py` | Season summaries of saved predictions and group participation |
 | `analytics_providers.py` | CloudWatch, GoatCounter, and Search Console reports |
 | `goatcounter_sessions.py` | Sanitizes provider exports and estimates sessions |
 | `engagement.py` | Anonymous aggregate active-time counters |
@@ -96,6 +98,10 @@ such as `wildCard` and `superBowl`; NBA labels are translated for display.
 Cognito handles sign-in directly. Verification and password recovery stay in
 the app. The Node email Lambda decrypts Cognito messages and sends them through
 Resend.
+
+Edit NFL alignment in `backend/lambda/league.py`, then run
+`.\.venv\Scripts\python.exe scripts\sync_nfl_teams.py` to refresh the static
+browser copy. The backend checks compare both lookup directions with the browser.
 
 ## Saved data and history
 

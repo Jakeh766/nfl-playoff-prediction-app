@@ -46,10 +46,8 @@ function renderHomeGroups() {
     stats.textContent = "View standings";
     link.append(name, stats);
     list.append(link);
-    apiRequest(`/api/groups/${encodeURIComponent(group.groupId)}/leaderboard`).then(board => {
+    loadGroupSummary(group).then(({ memberCount: count, rank }) => {
       if (!link.isConnected || !state.signedIn) return;
-      const count = board.members.length;
-      const rank = groupCurrentRank(board);
       stats.textContent = rank ? `#${rank} of ${count}` : `${count} ${count === 1 ? "member" : "members"}`;
     }).catch(() => {}); // Keep a working link if the preview is unavailable.
   }

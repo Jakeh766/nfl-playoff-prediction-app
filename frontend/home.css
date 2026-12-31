@@ -1,0 +1,238 @@
+/* Season opener and group invitations */
+.home-invite-hero {
+  min-height: 520px;
+  padding-top: clamp(64px, 9vw, 112px);
+  padding-bottom: clamp(64px, 9vw, 112px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr);
+  gap: clamp(44px, 8vw, 110px);
+  align-items: center;
+  color: white;
+  background: var(--ink);
+  box-shadow: 50vw 0 0 var(--ink), -50vw 0 0 var(--ink);
+}
+
+.home-invite-title {
+  max-width: 780px;
+  margin-bottom: 22px;
+  color: white;
+  font-family: var(--display);
+  font-size: clamp(3rem, 6.4vw, 5.6rem);
+  letter-spacing: -0.025em;
+  line-height: 0.98;
+  text-transform: uppercase;
+}
+
+.home-invite-copy > p:first-of-type {
+  max-width: 620px;
+  margin-bottom: 30px;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: clamp(16px, 1.8vw, 19px);
+  line-height: 1.65;
+}
+
+.home-invite-status {
+  min-height: 21px;
+  margin: 16px 0 0;
+  color: #ffd88b;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.home-invite-mark {
+  min-height: 285px;
+  padding: 38px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.24);
+  transform: rotate(2deg);
+}
+
+.home-invite-mark span {
+  margin-bottom: 18px;
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.home-invite-mark strong {
+  font-family: var(--display);
+  font-size: clamp(2rem, 3.5vw, 3rem);
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+.home-invite-mark i { width: 72px; height: 4px; margin-top: 28px; background: var(--red); }
+
+body.has-group-invite .home-hero { display: none; }
+
+.home-hero { padding-top: 100px; padding-bottom: 110px; display: grid; align-items: center; }
+
+.hero-actions {
+  margin-top: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+}
+
+.hero-actions .button-hero { width: 100%; }
+
+.hero-actions .text-link { align-self: flex-start; }
+
+@media (max-width: 1080px) {
+  .home-hero { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .home-hero { min-height: auto; }
+
+  .home-invite-hero { min-height: auto; grid-template-columns: 1fr; gap: 38px; }
+
+  .home-invite-copy .button { width: 100%; }
+
+  .home-invite-mark { min-height: 210px; padding: 28px; transform: none; }
+}
+
+/* Season opener and personal standings */
+body .home-hero {
+  min-height: 0;
+  padding-block: clamp(44px, 5vw, 76px);
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 4vw;
+}
+
+.home-hero h1 { font-size: clamp(42px, 5.1vw, 76px); line-height: 1.04; margin-bottom: 18px; }
+
+.playoff-art svg { width: 100%; display: block; }
+
+.home-hero .hero-description { font-size: 17px; }
+
+.home-hero-copy:has(#home-record:not([hidden])) :is(.hero-description, .play-guide) {
+  display: none;
+}
+
+#home-record:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px clamp(22px, 4vw, 52px);
+  margin: 22px 0 0;
+}
+
+#home-record dt { color: var(--muted); font-size: 13px; font-weight: 700; }
+
+#home-record dd {
+  margin: 2px 0 0;
+  font: 600 30px/1.2 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-hero .hero-actions {
+  align-items: center;
+  flex-flow: row wrap;
+  gap: 12px 24px;
+  margin-top: 24px;
+}
+
+.home-hero .button-hero { min-width: 168px; min-height: 50px; width: auto; font-size: 16px; }
+
+/* Current record and standings preview */
+.deadline-line { margin-top: 16px; color: var(--muted); font-size: 14px; }
+
+.home-overview {
+  max-width: 1440px;
+  margin: auto;
+  padding: 0 5vw 48px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4vw;
+}
+
+.home-overview section { border-top: 1px solid var(--section-line); padding-top: 20px; }
+
+.overview-title, #home-memberships a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.overview-title { margin-bottom: 18px; }
+
+.overview-title h2 {
+  font: 600 26px/1.2 var(--display);
+  margin: 0;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.overview-title a, #home-memberships a { font-size: 14px; text-decoration: none; }
+
+.overview-title a:hover, #home-memberships a:hover strong { text-decoration: underline; }
+
+#home-memberships a {
+  min-height: 56px;
+  border-bottom: 1px solid var(--divider);
+  color: var(--text);
+}
+
+#home-memberships strong { overflow-wrap: anywhere; font-size: 16px; }
+
+#home-memberships span { color: var(--muted); flex-shrink: 0; }
+
+#home-group-start p, .home-group-status { color: var(--muted); line-height: 1.5; }
+
+.home-group-status:not(:empty) { margin-top: 14px; }
+
+.home-overview .leaderboard-table { min-width: 0; width: 100%; }
+
+.home-overview .leaderboard-table :is(th,td) { padding: 10px 14px; }
+
+.home-overview .leaderboard-table :is(th,td):last-child { text-align: right; width: 80px; }
+
+.home-overview .leaderboard-table thead th:first-child { width: 66px; text-align: center; }
+
+.home-overview .leaderboard-table tbody th {
+  width: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.home-overview .leaderboard-status:has(+ .leaderboard-table-shell:not(.hidden)) {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  body .home-hero, .home-overview { grid-template-columns: 1fr; gap: 32px; }
+
+  body .home-hero { padding-block: 32px; }
+
+  .home-hero .hero-description { font-size: 16px; }
+
+  .playoff-art { display: none; }
+
+  body[data-sport="nba"] .home-hero h1 { font-size: clamp(26px, 9.6vw, 56px); }
+
+  .home-hero .hero-actions { column-gap: 16px; }
+
+  .home-hero .button-hero { min-width: 0; padding-inline: 20px; }
+}
+
+.home-overview .leaderboard-table-shell { scrollbar-gutter: auto; }
+
+@media (max-width: 420px) {
+  .home-hero h1 { font-size: 10.6vw; }
+
+  .home-hero .hero-actions { gap: 8px 12px; }
+
+  .home-hero .button-hero { font-size: 14px; padding-inline: 14px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .playoff-art { --blue: #448cdc; --ink: #20334a; }
+}

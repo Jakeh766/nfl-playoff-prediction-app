@@ -11,8 +11,10 @@ from unittest.mock import patch
 
 from backtest_forecast import (CACHE, LAMBDA, SAMPLES, eight_weeks_out, fit, history, new_schedule,
                                nba, nfl, old_model, replay, simulate)
-import app
 import forecast
+import league
+import predictions
+import scoring
 
 MIXES = (0, 25, 50, 75, 100)
 MODES = ("classic", "vegas")
@@ -29,19 +31,19 @@ def bracket(sport, totals, rng, index):
         return a if ranks[a] + rng.gauss(0, scale * 1.5) > ranks[b] else b
 
     picks, seeds, divisions = {}, {}, {}
-    for conf in app.conferences():
+    for conf in league.conferences():
         if basketball:
-            selected = sorted(app.NBA["teams"][conf], key=ranks.get, reverse=True)[:8]
+            selected = sorted(league.NBA["teams"][conf], key=ranks.get, reverse=True)[:8]
             pairs = [(0, 7), (3, 4), (1, 6), (2, 5)]
         else:
-            divisions[conf] = {k: max(m, key=ranks.get) for k, m in app.NFL_DIVISIONS[conf].items()}
+            divisions[conf] = {k: max(m, key=ranks.get) for k, m in league.NFL_DIVISIONS[conf].items()}
             leaders = sorted(divisions[conf].values(), key=ranks.get, reverse=True)
             others = [t for t in ranks if nfl.TEAM_INFO[t][0] == conf and t not in leaders]
             selected = leaders + sorted(others, key=ranks.get, reverse=True)[:3]
             pairs = [(1, 6), (2, 5), (3, 4)]
         seeds[conf] = selected
         advanced = [choice(selected[x], selected[y]) for x, y in pairs]
-        p = dict(zip(app.first_round_games(), advanced))
+        p = dict(zip(league.first_round_games(), advanced))
         if not basketball:
             advanced.sort(key=selected.index)
             advanced = [selected[0], advanced[-1], advanced[0], advanced[1]]
@@ -49,9 +51,9 @@ def bracket(sport, totals, rng, index):
         p["div-2"] = choice(*advanced[2:])
         p["conf"] = choice(p["div-1"], p["div-2"])
         picks[conf] = p
-    picks["superBowl"] = choice(*(picks[c]["conf"] for c in app.conferences()))
+    picks["superBowl"] = choice(*(picks[c]["conf"] for c in league.conferences()))
     row = dict(seeds=seeds, picks=picks, divisionWinners=divisions)
-    (app.validate_nba_bracket if basketball else app.validate_nfl_bracket)(row)
+    (predictions.validate_nba_bracket if basketball else predictions.validate_nfl_bracket)(row)
     return row
 
 
@@ -160,7 +162,7 @@ def select(rows, stage):
 
 
 def study(sport, count=SAMPLES, size=500):
-    app.SPORT.set(sport)
+    league.SPORT.set(sport)
     train, long, rows = [], [], []
     for start in range(2016, 2026):
         year = start + (sport == "nba")
@@ -172,10 +174,9 @@ def study(sport, count=SAMPLES, size=500):
             final = results(sport, year, games)
             snapshot = dict(season=year, totals=totals, source="Archived preseason totals")
             # Use that season's archived multipliers in the official scorer.
-            with patch.dict(app.NBA, snapshot if sport == "nba" else {}), \
-                    patch.object(app, "frozen_nfl_odds", return_value=snapshot):
-                actual = {m: [float(app.score_prediction(p, final, m)["total"]) for p in picks] for m in MODES}
-            choices = [list(forecast.awards(p, app.exact_seed_values(), app.first_round_games())) for p in picks]
+            with patch.object(scoring, "frozen_odds", return_value=snapshot):
+                actual = {m: [float(scoring.score_prediction(p, final, m)["total"]) for p in picks] for m in MODES}
+            choices = [list(forecast.awards(p, sport)) for p in picks]
             for stage in STAGES:
                 prior = select(rows, stage) if start > 2021 else None
                 models = probabilities(sport, year, totals, games, stage, final, weights, far, count)

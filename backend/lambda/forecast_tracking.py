@@ -7,6 +7,9 @@ from datetime import datetime
 from decimal import Decimal
 
 import forecast
+import league
+import scoring
+import storage
 
 
 def history_key(sport, season):
@@ -51,7 +54,7 @@ def summarize(errors):
     }
 
 
-def measure(api, sport, results, weeks, predictions):
+def measure(sport, results, weeks, predictions):
     """Reconstruct the projection only if the retained picks predate that forecast."""
     modes = ("classic", "vegas")
     config = forecast.frozen(sport)
@@ -70,9 +73,9 @@ def measure(api, sport, results, weeks, predictions):
         eligible = [(odds, errors) for cutoff, odds, errors in decoded.values() if pick["savedAt"] <= cutoff]
         if not eligible:
             continue
-        choices = list(forecast.awards(pick, api.exact_seed_values(), api.first_round_games()))
+        choices = list(forecast.awards(pick, sport))
         for mode in modes:
-            actual = float(api.score_prediction(pick, results, mode)["total"])
+            actual = float(scoring.score_prediction(pick, results, mode)["total"])
             values = list(forecast.point_values(choices, sport, mode, config["totals"]))
             for odds, errors in eligible:
                 errors[mode].append(round(forecast.expected_points(values, odds) - actual, 2))
@@ -81,35 +84,33 @@ def measure(api, sport, results, weeks, predictions):
             for week, (_, _, errors) in decoded.items()}
 
 
-def settle(api, sport, results):
+def settle(sport, results):
     """Run on the existing scheduled API invocation. Recompute after official corrections."""
     season = int(results["season"])
     if season != forecast.frozen(sport)["season"] or not results.get("roundWinners", {}).get("superBowlChampion"):
         return
-    cache = api.cache_table()
+    cache = storage.cache_table()
     key = {"cacheKey": f"forecast-accuracy:v1:{sport}:{season}"}
     signature = forecast.result_key(results)
     if cache.get_item(Key=key, ConsistentRead=True).get("Item", {}).get("settled") == signature:
         return
-    history = api.results_table().get_item(Key=history_key(sport, season), ConsistentRead=True).get("Item", {})
+    history = storage.results_table().get_item(Key=history_key(sport, season), ConsistentRead=True).get("Item", {})
     if not history.get("weeks"):
         return
-    picks = api.scan_all(api.predictions_table(), ConsistentRead=True)
-    report = measure(api, sport, results, history["weeks"], picks)
+    picks = storage.scan_all(storage.predictions_table(), ConsistentRead=True)
+    report = measure(sport, results, history["weeks"], picks)
     cache.put_item(Item={**key, "settled": signature, "weeks": json.loads(json.dumps(report), parse_float=Decimal)})
     logging.info("Measured %s point accuracy for %d weeks", sport, len(report))
 
 
 def settle_finished_seasons(context):
-    import app as api
-
     for sport in ("nfl", "nba"):
         if context and context.get_remaining_time_in_millis() < 5000:
             return
-        token = api.SPORT.set(sport)
+        token = league.SPORT.set(sport)
         try:
-            settle(api, sport, api.load_season_results())
+            settle(sport, scoring.load_season_results())
         except Exception:
             logging.exception("Could not measure %s forecasts, retrying next scheduled run", sport)
         finally:
-            api.SPORT.reset(token)
+            league.SPORT.reset(token)

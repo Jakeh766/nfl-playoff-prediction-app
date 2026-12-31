@@ -2,14 +2,21 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const read = require("./frontend-source.cjs");
-const leaderboard = read('leaderboard.js');
-const app = read('app.js');
-const groups = read('groups.js');
+const { read, load } = require("./frontend-source.cjs");
+
+function runShell({ document, ...globals }) {
+  const context = vm.createContext({
+    NodeFilter: { SHOW_TEXT: 4 }, ...globals,
+    document: { title: "", querySelector: () => null, querySelectorAll: () => [],
+      createTreeWalker: () => ({ nextNode: () => false }), ...document },
+  });
+  load(context, 'shell.js');
+  return context;
+}
 
 class Element {
   constructor() { this.id = ''; this.children = []; this.dataset = {}; this.attributes = {}; this.events = {}; this.textContent = ''; this.classes = new Set();
-    this.classList = { add: name => this.classes.add(name), remove: name => this.classes.delete(name),
+    this.classList = { add: name => this.classes.add(name), remove: name => this.classes.delete(name), contains: name => this.classes.has(name),
       toggle: (name, on) => on ? this.classes.add(name) : this.classes.delete(name) }; }
   get innerHTML() { return this.html || ''; }
   set innerHTML(value) { this.html = value; this.children = []; }
@@ -66,9 +73,8 @@ function boot() {
     apiRequest: async (...args) => { context.requests.push(args); return {}; }, requests: [],
     showToast: text => { context.toast = text; }, FINAL_NAME: 'Super Bowl',
   });
-  vm.runInContext(leaderboard, context);
-  vm.runInContext(app.slice(app.indexOf('let groupMembershipRequest ='), app.indexOf('async function apiRequest(')), context);
-  vm.runInContext(groups, context);
+  load(context, 'group-navigation.js', 'standings.js', 'bracket.js', 'public-bracket.js', 'leaderboard-table.js',
+    'group-actions.js', 'group-members.js', 'group-settings.js', 'groups.js');
   node('#group-settings-panel').style = { setProperty() {} };
   context.realLoadGroupLeaderboard = context.loadGroupLeaderboard;
   context.realOpenGroupInviteDialog = context.openGroupInviteDialog;
@@ -86,7 +92,7 @@ test('Groups owns its page and controls while the leaderboard stays public', () 
   for (const view of ['standings', 'history']) assert.match(html, new RegExp(`id="group-panel-${view}"[^>]*role="tabpanel"`));
   assert.doesNotMatch(html, /group-tab-members|group-tab-settings|group-panel-members|group-panel-settings/);
   assert.doesNotMatch(read('leaderboard.html'), /groups-leaderboard|group-settings|group-tabs|id="create-group"/);
-  assert.doesNotMatch(leaderboard, /function refreshGroups|function submitGroup/);
+  assert.doesNotMatch(read('leaderboard.js'), /function refreshGroups|function submitGroup/);
   for (const file of ['index.html', 'nba.html']) {
     assert.match(read(file), /href="\/groups" data-clean-route="\/groups">View all/);
     assert.match(read(file), /src="\/group-actions.js/);
@@ -99,26 +105,23 @@ test('Groups owns its page and controls while the leaderboard stays public', () 
 });
 
 test('legacy Groups URLs redirect to the standalone page and preserve NBA/local preview scope', () => {
-  const source = read('shell.js');
   for (const [nba, local, expected] of [[false, false, '/groups'], [true, false, '/groups?sport=nba'], [true, true, '/groups.html?sport=nba']]) {
     const context = { document: { body: { dataset: { page: 'leaderboard' } } }, IS_NBA: nba,
       window: { location: { hostname: local ? 'localhost' : 'example.com', hash: '#groups', replace: url => { context.url = url; } } },
       sportUrl: path => path + (nba ? '?sport=nba' : '') };
-    vm.runInNewContext(source.slice(0, source.indexOf('const header =')), context);
+    runShell(context);
     assert.equal(context.url, expected);
   }
 });
 
 test('sign-out clears private cards, details and cached summaries', () => {
   const { context, node } = boot();
-  context.authPanels = {};
   for (const name of ['accountAuthView', 'accountSettingsView', 'headerAccount', 'accountEmail', 'savedSection', 'signedOutPanel']) context.elements[name] = new Element();
-  context.renderLeaderboardProfile = () => {};
   context.renderGroupCards();
   assert.equal(node('#group-cards').children.length, 1);
   context.state.groupSummaries.g = { members: [] };
-  const start = app.indexOf('function renderAuthentication(');
-  vm.runInContext(app.slice(start, app.indexOf('async function refreshProfile(', start)), context);
+  load(context, 'auth.js');
+  context.renderLeaderboardProfile = () => {};
   context.renderAuthentication(false);
   assert.equal(context.state.groups.length, 0);
   assert.equal(context.state.groupsLoaded, false);
@@ -148,12 +151,11 @@ test('shared renderer does not open a bracket for missing predictions', () => {
 });
 
 test('rendered primary navigation keeps the requested order, names, active page and sport scope', () => {
-  const shell = read('shell.js');
   for (const page of ['home', 'picks', 'groups', 'leaderboard', 'scoring']) for (const nba of [false, true]) {
     const selected = [];
     const header = { innerHTML: '', querySelector: selector => ({ setAttribute: (key, value) => selected.push([selector, key, value]) }) };
-    vm.runInNewContext(shell.slice(0, shell.indexOf('const dialogs =')), {
-      IS_NBA: nba, document: { body: { dataset: { page } }, querySelector: () => header },
+    runShell({
+      IS_NBA: nba, document: { body: { dataset: { page } }, querySelector: selector => selector === '#site-header' ? header : null },
       window: { location: { hostname: 'example.com', hash: '' } }, sportUrl: path => path + (nba ? '?sport=nba' : ''),
     });
     const nav = header.innerHTML.match(/<nav class="primary-nav"[\s\S]*?<\/nav>/)[0];
@@ -301,11 +303,9 @@ test('superseded membership responses cannot replace a newer count or a new sign
   const old = new Promise(resolve => { finish = resolve; });
   context.apiRequest = () => old;
   const pending = context.refreshGroupMemberships();
-  context.authPanels = {};
   for (const name of ['accountAuthView', 'accountSettingsView', 'headerAccount', 'accountEmail', 'savedSection', 'signedOutPanel']) context.elements[name] = new Element();
+  load(context, 'auth.js');
   context.renderLeaderboardProfile = () => {};
-  const start = app.indexOf('function renderAuthentication(');
-  vm.runInContext(app.slice(start, app.indexOf('async function refreshProfile(', start)), context);
   context.renderAuthentication(false);
   context.state.signedIn = true;
   context.apiRequest = async () => ({ groups: [{ groupId: 'new-user-group', groupName: 'New user' }] });
@@ -638,7 +638,7 @@ test('both roles see the exact selectable password without a copy control; error
   }
   assert.doesNotMatch(read('groups.html'), /group-password-mask|••••|reveal.*password/i);
   assert.doesNotMatch(read('groups.html'), /copy-group-password/);
-  assert.doesNotMatch(groups, /group-member-avatar/);
+  assert.doesNotMatch(read('group-members.js'), /group-member-avatar/);
 });
 
 test('closing settings, switching groups and sign-out discard late password responses', async () => {
@@ -710,8 +710,9 @@ const board = (name = 'Alice', total = 30) => ({
 test('group cards show metadata, commissioner role, all members and tied personal ranks safely', () => {
   const { context, node } = boot();
   context.state.groups[0].groupName = '<Crew & friends>';
-  context.state.groupSummaries.g = board();
-  context.state.groupSummaries.g.entries.push({ leaderboardName: 'Tied player', total: 30, regularSeason: 30, playoffs: 0 });
+  const tied = board();
+  tied.entries.push({ leaderboardName: 'Tied player', total: 30, regularSeason: 30, playoffs: 0 });
+  context.state.groupSummaries.g = context.summarizeGroupBoard(tied);
   context.renderGroupCards();
   const card = node('#group-cards').children[0];
   assert.equal(card.children[0].textContent, '<Crew & friends>');
@@ -721,7 +722,7 @@ test('group cards show metadata, commissioner role, all members and tied persona
   assert.equal(card.href, '/groups?group=g');
   context.state.groups[0].isCommissioner = false;
   context.state.groups[0].scoringOption = 'vegas';
-  context.state.groupSummaries.g = board('Alice', null);
+  context.state.groupSummaries.g = context.summarizeGroupBoard(board('Alice', null));
   context.renderGroupCards();
   assert.equal(node('#group-cards').children[0].children[1].textContent, 'NFL + NBA · Upset Edge');
   assert.match(node('#group-cards').children[0].children[2].textContent, /No rank yet/);
@@ -733,10 +734,8 @@ test('Groups directory protects user-entered group names from NBA text replaceme
   const protectedNode = { nodeValue: copy, parentElement: { closest: selector => selector.includes('[data-no-sport-copy]') ? {} : null } };
   const sportNode = { nodeValue: 'NFL Leaderboard', parentElement: { closest: () => null } };
   const walker = { nextNode() { this.currentNode = this.nodes.shift(); return Boolean(this.currentNode); } };
-  const context = vm.createContext({ pageName: 'groups', window: { location: { pathname: '/groups' } }, NodeFilter: { SHOW_TEXT: 4 },
-    document: { body: { dataset: {} }, createTreeWalker: () => walker, querySelector: () => null, querySelectorAll: () => [] } });
-  const shell = read('shell.js');
-  vm.runInContext(shell.slice(shell.indexOf('function applyNbaPresentation()')), context);
+  const context = runShell({ IS_NBA: false, window: { location: { pathname: '/groups' } },
+    document: { body: { dataset: { page: 'groups' } }, createTreeWalker: () => walker } });
   walker.nodes = [protectedNode, sportNode];
   context.applyNbaPresentation();
   assert.equal(protectedNode.nodeValue, copy);
@@ -774,6 +773,41 @@ test('the directory shows NFL-only, NBA-only and dual-sport groups in both selec
   }
 });
 
+test('direct links defer other group summaries until the directory opens', async () => {
+  const { context, node } = boot();
+  const groups = [context.state.groups[0], { groupId: 'b', groupName: 'B', sports: ['nfl'] }];
+  const paths = [];
+  context.loadGroupLeaderboard = context.realLoadGroupLeaderboard;
+  context.apiRequest = async path => {
+    if (path === '/api/groups') return { groups };
+    paths.push(path);
+    return path.includes('?view=summary') ? { memberCount: 5, rank: 3 } : board();
+  };
+  await context.refreshGroups('g');
+  assert.deepEqual(paths, ['/api/groups/g/leaderboard']);
+  context.showGroupsDirectory();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(paths, ['/api/groups/g/leaderboard', '/api/groups/b/leaderboard?view=summary']);
+  assert.match(node('#group-cards').children[0].children[2].textContent, /5 members .*Your rank #3/);
+});
+
+test('home previews request only the selected sport and show personal summary ranks', async () => {
+  const { context, node } = boot();
+  context.PAGE = 'home';
+  load(context, 'leaderboard.js');
+  context.state.groups.push({ groupId: 'nba', sports: ['nba'] });
+  context.apiRequest = async (path, options) => {
+    context.requests.push([path, options.sport]);
+    return { rank: 2, memberCount: 8 };
+  };
+  context.renderHomeGroups();
+  const link = node('#home-memberships').children[0];
+  link.isConnected = true;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(context.requests, [['/api/groups/g/leaderboard?view=summary', 'nfl']]);
+  assert.equal(link.children[1].textContent, '#2 of 8');
+});
+
 test('summary requests use bounded concurrency and one failed board does not hide other groups', async () => {
   const { context } = boot();
   const list = Array.from({ length: 8 }, (_, index) => ({ groupId: `g${index}`, groupName: `Group ${index}`, sports: ['nfl'] }));
@@ -784,13 +818,14 @@ test('summary requests use bounded concurrency and one failed board does not hid
     await new Promise(resolve => setImmediate(resolve));
     active--;
     if (path.includes('/g0/')) throw new Error('Unavailable');
-    return board();
+    assert.match(path, /leaderboard\?view=summary$/);
+    return { memberCount: 2, rank: 1 };
   };
   await context.refreshGroups('');
   assert.equal(peak, 3);
   assert.equal(context.state.groups.length, 8);
   assert.equal(context.state.groupSummaries.g0.failed, true);
-  assert.equal(context.groupCurrentRank(context.state.groupSummaries.g1), 1);
+  assert.equal(context.state.groupSummaries.g1.rank, 1);
 });
 
 test('detail tabs preserve direct links, support arrow keys and return to the directory with browser Back', () => {
@@ -830,7 +865,9 @@ test('detail tabs preserve direct links, support arrow keys and return to the di
 test('stale detail responses cannot repopulate a closed group or a signed-out page', async () => {
   const { context, node } = boot();
   let resolve;
-  context.apiRequest = () => new Promise(done => { resolve = done; });
+  context.apiRequest = path => path.includes('?view=summary')
+    ? Promise.resolve({ memberCount: 2, rank: 1 })
+    : new Promise(done => { resolve = done; });
   const request = context.realLoadGroupLeaderboard('g');
   context.showGroupsDirectory();
   resolve(board());
@@ -843,6 +880,18 @@ test('stale detail responses cannot repopulate a closed group or a signed-out pa
   resolve(board());
   await second;
   assert.equal(context.state.groupLeaderboard, null);
+});
+
+test('late summaries cannot populate a new session', async () => {
+  const { context } = boot();
+  let finish;
+  context.state.activeGroupId = '';
+  context.apiRequest = () => new Promise(resolve => { finish = resolve; });
+  const pending = context.loadDirectorySummaries();
+  context.state.groupSummaries = {};
+  finish({ memberCount: 5, rank: 2 });
+  await pending;
+  assert.deepEqual(context.state.groupSummaries, {});
 });
 
 test('late directory responses and failures leave signed-out pages private', async () => {
@@ -878,8 +927,7 @@ test('API sport override preserves authentication and is not passed as a fetch o
     getValidAccessToken: async () => 'existing-token',
     sportUrl: path => `${path}?sport=nba`,
     fetch: async (url, options) => { requests.push([url, options]); return { ok: true, json: async () => ({ groups: [] }) }; } });
-  const start = app.indexOf('async function apiRequest(');
-  vm.runInContext(app.slice(start, app.indexOf('let predictionCountdownTimer;', start)), context);
+  load(context, 'api.js');
   await context.apiRequest('/api/groups', { sport: 'nfl' });
   assert.equal(requests[0][0], '/api/groups?sport=nfl');
   assert.equal(requests[0][1].headers.Authorization, 'Bearer existing-token');
@@ -1022,12 +1070,15 @@ test('commissioners cannot leave; regular members leave and return to the direct
   const { context, node } = boot();
   for (const [key, id] of Object.entries({ confirmLeaveGroup: '#confirm',
     leaveGroupMessage: '#message', leaveGroupDialog: '#dialog' })) context.elements[key] = node(id);
-  context.leaveGroupPending = false; context.leaveGroupId = 'g';
+  context.elements.leaveGroupTitle = node('#title');
+  context.elements.leaveGroupDescription = node('#description');
   await context.openLeaveGroupDialog(context.state.groups[0]);
   assert.equal(node('#dialog').open, undefined);
   await context.submitLeaveGroup({ preventDefault() {} });
   assert.equal(context.requests.length, 0);
   context.state.groups[0].isCommissioner = false;
+  await context.openLeaveGroupDialog(context.state.groups[0]);
+  assert.equal(node('#dialog').open, true);
   context.state.groupSummaries.g = board();
   await context.submitLeaveGroup({ preventDefault() {} });
   assert.equal(context.requests[0][0], '/api/groups/g/membership');
@@ -1042,7 +1093,9 @@ test('deleting still requires commissioner and matching confirmation, then retur
   const { context, node } = boot();
   for (const [key, id] of Object.entries({ confirmDeleteGroup: '#confirm', deleteGroupConfirmation: '#confirmation',
     deleteGroupMessage: '#message', deleteGroupDialog: '#dialog', deleteGroupConfirmationName: '#confirmation-name' })) context.elements[key] = node(id);
-  context.deleteGroupPending = false; context.deleteGroupId = 'g'; node('#confirmation-name').textContent = 'Crew';
+  context.elements.deleteGroupName = node('#name');
+  context.openDeleteGroupDialog(context.state.groups[0]);
+  assert.equal(node('#dialog').open, true);
   node('#confirmation').value = 'wrong';
   await context.submitDeleteGroup({ preventDefault() {} });
   assert.equal(context.requests.length, 0);

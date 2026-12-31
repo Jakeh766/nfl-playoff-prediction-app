@@ -1,13 +1,9 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const source = require("./frontend-source.cjs")("app.js");
-const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
-const authSource = section("async function requestCognito(", "async function requestPasswordSignIn(") +
-  section("function signInErrorMessage(", "async function submitForgotPassword(");
+const { authContext } = require("./frontend-source.cjs");
+
 const event = { preventDefault() {} };
 
 function boot(responses) {
@@ -20,19 +16,15 @@ function boot(responses) {
     "confirmationCode", "loginEmail", "loginPassword", "signIn",
   ].map(name => [name, {
     value: "", textContent: "", hidden: name !== "createAccountPanel", focused: false,
-    focus() { this.focused = true; }, setAttribute() {},
+    focus() { this.focused = true; }, setAttribute() {}, removeAttribute() {},
     classList: { toggle(_class, hidden) { elements[name].hidden = hidden; } },
   }]));
   elements.createEmail.value = " existing@example.com ";
   elements.createPassword.value = "new-password";
-  const context = vm.createContext({
-    elements, pendingAccountCredentials: { email: "stale@example.com", password: "stale" },
-    signInPending: false,
-    authConfig: () => ({ cognitoEndpoint: "https://cognito-idp.us-east-1.amazonaws.com", clientId: "test-client" }),
-    authIsConfigured: () => true,
+  const context = authContext({
+    elements,
     window: { siteAnalytics: { track: name => analytics.push(name) } },
-    console: { error() {} }, resetPasswordVisibility() {}, resetSignInButton() {},
-    finishPasswordSignIn: async (email, password) => { signIns.push({ email, password }); },
+    console: { error() {} }, resetPasswordVisibility() {},
     fetch: async (_url, request) => {
       const operation = request.headers["X-Amz-Target"].split(".").at(-1);
       requests.push({ operation, parameters: JSON.parse(request.body) });
@@ -40,8 +32,10 @@ function boot(responses) {
       assert.ok(response, `Unexpected ${operation} request`);
       return { ok: !response.__type, json: async () => response };
     },
+  }, {
+    finishPasswordSignIn: async (email, password) => { signIns.push({ email, password }); },
   });
-  vm.runInContext(authSource, context);
+  vm.runInContext('pendingAccountCredentials = { email: "stale@example.com", password: "stale" }', context);
   return { context, elements, requests, analytics, signIns };
 }
 
@@ -55,7 +49,7 @@ test("duplicate email goes directly to sign-in without sending a verification co
   assert.equal(app.elements.loginEmail.value, "existing@example.com");
   assert.equal(app.elements.loginPassword.focused, true);
   assert.equal(app.elements.createPassword.value, "");
-  assert.equal(app.context.pendingAccountCredentials, null);
+  assert.equal(vm.runInContext("pendingAccountCredentials", app.context), null);
   assert.deepEqual(app.analytics, []);
   assert.deepEqual(app.signIns, []);
 });
@@ -72,7 +66,7 @@ test("new account still verifies and signs in using its original password", asyn
   assert.deepEqual(app.requests.map(request => request.operation), ["SignUp", "ConfirmSignUp"]);
   assert.equal(app.requests[1].parameters.ConfirmationCode, "123456");
   assert.deepEqual(app.signIns, [{ email: "existing@example.com", password: "new-password" }]);
-  assert.equal(app.context.pendingAccountCredentials, null);
+  assert.equal(vm.runInContext("pendingAccountCredentials", app.context), null);
 });
 
 test("unfinished signup can still recover from sign-in and explicitly resend a code", async () => {
@@ -101,4 +95,16 @@ test("invalid signup password stays on signup without sending a code", async () 
   assert.match(app.elements.authMessage.textContent, /Choose a password/);
   assert.deepEqual(app.requests.map(request => request.operation), ["SignUp"]);
   assert.deepEqual(app.analytics, []);
+});
+
+test("confirmation with different pending credentials requires a fresh sign-in", async () => {
+  const app = boot([{}]);
+  app.elements.confirmEmail.value = "new@example.com";
+  app.elements.confirmationCode.value = "123456";
+  await app.context.submitConfirmAccount(event);
+  assert.equal(app.elements.signedOutPanel.hidden, false);
+  assert.equal(app.elements.loginEmail.value, "new@example.com");
+  assert.equal(app.elements.loginPassword.focused, true);
+  assert.match(app.elements.authMessage.textContent, /Email confirmed.*Sign in/);
+  assert.deepEqual(app.signIns, []);
 });

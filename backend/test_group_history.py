@@ -1,19 +1,21 @@
 """History must persist, stay private, and never turn preseason into a title."""
 import json
+import time
 import unittest
 from unittest.mock import patch
 
-from test_auth import lambda_app as app, FakeGroupTable, event
+from lambda_test import app, groups, leaderboards, scoring, storage
+from test_auth import FakeGroupTable, event
 
 
 class GroupHistoryTests(unittest.TestCase):
     def test_history_snapshots_use_each_sports_mode_and_keep_completed_rules(self):
         self.group["scoringOptions"] = {"nfl": "vegas", "nba": "classic"}
-        app.archive_completed_group_seasons()
+        groups.archive_completed_group_seasons()
         histories = [item for item in self.table.items.values() if item.get("recordType") == "groupSeason"]
         self.assertEqual({item["sport"]: item["scoringOption"] for item in histories}, {"nfl": "vegas", "nba": "classic"})
         self.group["scoringOptions"] = {"nfl": "classic", "nba": "vegas"}
-        app.archive_completed_group_seasons()
+        groups.archive_completed_group_seasons()
         self.assertEqual({item["sport"]: item["scoringOption"] for item in histories}, {"nfl": "vegas", "nba": "classic"})
 
     def setUp(self):
@@ -23,7 +25,7 @@ class GroupHistoryTests(unittest.TestCase):
                       "sports": ["nfl", "nba"], "createdAt": 1}
         self.table = FakeGroupTable({self.group["groupKey"]: self.group})
         for user in ("a", "b"):
-            key = app.membership_item_key(self.group_id, user)
+            key = groups.membership_item_key(self.group_id, user)
             self.table.items[key] = {"groupKey": key, "recordType": "membership",
                                      "groupId": self.group_id, "userId": user, "joinedAt": 1}
         self.results = {"season": 2026, "updatedAt": "2027-02-10T00:00:00Z",
@@ -31,41 +33,41 @@ class GroupHistoryTests(unittest.TestCase):
         self.entries = [{"memberId": user, "leaderboardName": user.upper(),
                          "total": 12.5, "regularSeason": 10, "playoffs": 2.5}
                         for user in ("a", "b")]
-        self.patches = [patch.object(app, "groups_table", return_value=self.table),
-                        patch.object(app, "load_season_results", side_effect=lambda: self.results),
-                        patch.object(app, "build_leaderboard", side_effect=lambda *a, **kw: {"entries": self.entries})]
+        self.patches = [patch.object(storage, "groups_table", return_value=self.table),
+                        patch.object(scoring, "load_season_results", side_effect=lambda: self.results),
+                        patch.object(leaderboards, "build_leaderboard", side_effect=lambda *a, **kw: {"entries": self.entries})]
         for active in self.patches:
             active.start()
             self.addCleanup(active.stop)
 
     def test_empty_until_final_then_idempotent_separate_sport_archives(self):
         self.results["roundWinners"] = {}
-        self.assertEqual(app.archive_completed_group_seasons(), {"archived": 0})
-        self.assertEqual(app.get_group_history(self.group_id), {"seasons": [], "standings": []})
+        self.assertEqual(groups.archive_completed_group_seasons(), {"archived": 0})
+        self.assertEqual(groups.get_group_history(self.group_id), {"seasons": [], "standings": []})
         self.results["roundWinners"] = {"superBowlChampion": "Winner"}
-        self.assertEqual(app.archive_completed_group_seasons(), {"archived": 2})
-        self.assertEqual(app.archive_completed_group_seasons(), {"archived": 0})
-        history = app.get_group_history(self.group_id)
+        self.assertEqual(groups.archive_completed_group_seasons(), {"archived": 2})
+        self.assertEqual(groups.archive_completed_group_seasons(), {"archived": 0})
+        history = groups.get_group_history(self.group_id)
         self.assertEqual(len(history["seasons"]), 1)
         self.assertEqual(history["seasons"][0]["champions"], ["A", "B"])
         self.assertEqual([row["rank"] for row in history["standings"]], [1, 1])
         self.assertNotIn("memberId", json.dumps(history, default=str))
 
     def test_later_members_and_groups_do_not_receive_past_titles(self):
-        self.table.items[app.membership_item_key(self.group_id, "b")]["joinedAt"] = 9999999999999
-        app.archive_completed_group_seasons()
-        self.assertEqual(app.get_group_history(self.group_id)["seasons"][0]["champions"], ["A"])
+        self.table.items[groups.membership_item_key(self.group_id, "b")]["joinedAt"] = 9999999999999
+        groups.archive_completed_group_seasons()
+        self.assertEqual(groups.get_group_history(self.group_id)["seasons"][0]["champions"], ["A"])
         self.results["season"] = 2027
         self.group["createdAt"] = 9999999999999
-        self.assertEqual(app.archive_completed_group_seasons(), {"archived": 0})
+        self.assertEqual(groups.archive_completed_group_seasons(), {"archived": 0})
 
     def test_history_survives_membership_changes_and_merges_renamed_members(self):
-        app.archive_completed_group_seasons()
-        del self.table.items[app.membership_item_key(self.group_id, "b")]
+        groups.archive_completed_group_seasons()
+        del self.table.items[groups.membership_item_key(self.group_id, "b")]
         self.results["season"] = 2027
         self.entries[0]["leaderboardName"] = "New name"
-        app.archive_completed_group_seasons()
-        standings = app.get_group_history(self.group_id)["standings"]
+        groups.archive_completed_group_seasons()
+        standings = groups.get_group_history(self.group_id)["standings"]
         self.assertEqual(standings[0]["leaderboardName"], "New name")
         self.assertEqual(standings[0]["titles"], 2)
         self.assertEqual(standings[0]["total"], 25)
@@ -76,20 +78,20 @@ class GroupHistoryTests(unittest.TestCase):
         self.assertEqual(response["statusCode"], 403)
         self.group["sports"] = ["nba"]
         with self.assertRaises(PermissionError):
-            app.get_group_leaderboard(self.group_id, "a")
+            groups.get_group_leaderboard(self.group_id, "a")
 
     def test_zero_scores_have_no_champion(self):
         for entry in self.entries:
             entry.update(total=0, regularSeason=0, playoffs=0)
-        app.archive_completed_group_seasons()
-        self.assertEqual(app.get_group_history(self.group_id)["seasons"][0]["champions"], [])
+        groups.archive_completed_group_seasons()
+        self.assertEqual(groups.get_group_history(self.group_id)["seasons"][0]["champions"], [])
 
     def test_final_cutoff_does_not_move_with_later_result_refreshes(self):
         self.group["createdAt"] = 9999999999999
-        app.archive_completed_group_seasons()
+        groups.archive_completed_group_seasons()
         self.group["createdAt"] = 1802304000001  # Just after the first final timestamp.
         self.results["updatedAt"] = "2027-03-01T00:00:00Z"
-        self.assertEqual(app.archive_completed_group_seasons(), {"archived": 0})
+        self.assertEqual(groups.archive_completed_group_seasons(), {"archived": 0})
 
     def test_scheduled_handler_dispatches_archive(self):
         result = app.handler({"source": "aws.events", "detail-type": "Scheduled Event"}, None)
@@ -99,35 +101,35 @@ class GroupHistoryTests(unittest.TestCase):
         cutoff = 1802217600000
         self.group["sports"] = ["nfl"]
         self.group["commissionerId"] = "a"
-        with patch.object(app.time, "time", return_value=(cutoff + 100000000) / 1000):
-            app.update_group_sports(self.group_id, "a", event("PATCH", body={"sports": ["nfl", "nba"]}))
-        app.archive_completed_group_seasons()
+        with patch.object(time, "time", return_value=(cutoff + 100000000) / 1000):
+            groups.update_group_settings(self.group_id, "a", event("PATCH", body={"sports": ["nfl", "nba"]}))
+        groups.archive_completed_group_seasons()
         nba = [item for item in self.table.items.values() if item.get("recordType") == "groupSeason" and item["sport"] == "nba"]
         self.assertEqual(nba, [])
-        self.assertEqual(len(app.get_group_history(self.group_id)["seasons"]), 1)
+        self.assertEqual(len(groups.get_group_history(self.group_id)["seasons"]), 1)
 
     def test_disabled_interval_and_reenable_preserve_only_eligible_seasons(self):
         self.group["sportEligibility"] = {"nfl": [{"enabledAt": 1, "disabledAt": 10}, {"enabledAt": 30}],
                                           "nba": [{"enabledAt": 1}]}
         for cutoff, eligible in ((0, False), (1, True), (9, True), (10, False), (20, False), (30, True)):
-            self.assertEqual(app.sport_eligible_at(self.group, "nfl", cutoff), eligible)
+            self.assertEqual(groups.sport_eligible_at(self.group, "nfl", cutoff), eligible)
         self.group["sports"] = ["nba"]
         self.group["sportEligibility"]["nfl"] = [{"enabledAt": 1, "disabledAt": 9999999999999}]
         # Removing a sport after its final cutoff must preserve that completed season.
-        app.archive_completed_group_seasons()
-        self.assertEqual(len(app.get_group_history(self.group_id)["seasons"]), 1)
+        groups.archive_completed_group_seasons()
+        self.assertEqual(len(groups.get_group_history(self.group_id)["seasons"]), 1)
 
     def test_sports_updates_keep_open_intervals_and_close_reenable_at_actual_time(self):
         self.group["commissionerId"] = "a"
-        with patch.object(app.time, "time", return_value=10):
-            app.update_group_sports(self.group_id, "a", event("PATCH", body={"sports": ["nfl"]}))
-        with patch.object(app.time, "time", return_value=20):
-            app.update_group_sports(self.group_id, "a", event("PATCH", body={"sports": ["nfl", "nba"]}))
+        with patch.object(time, "time", return_value=10):
+            groups.update_group_settings(self.group_id, "a", event("PATCH", body={"sports": ["nfl"]}))
+        with patch.object(time, "time", return_value=20):
+            groups.update_group_settings(self.group_id, "a", event("PATCH", body={"sports": ["nfl", "nba"]}))
         self.assertEqual(self.group["sportEligibility"]["nba"], [{"enabledAt": 1, "disabledAt": 10000}, {"enabledAt": 20000}])
         self.assertEqual(self.group["sportEligibility"]["nfl"], [{"enabledAt": 1}])
 
     def test_archive_and_history_use_queries_and_tiebreaker_matches_live_ranking(self):
         self.entries[1].update(regularSeason=9, playoffs=3.5)
         with patch.object(self.table, "scan", side_effect=AssertionError("Full-table scan")):
-            app.archive_completed_group_seasons()
-            self.assertEqual(app.get_group_history(self.group_id)["seasons"][0]["champions"], ["A"])
+            groups.archive_completed_group_seasons()
+            self.assertEqual(groups.get_group_history(self.group_id)["seasons"][0]["champions"], ["A"])

@@ -3,7 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
-const script = fs.readFileSync(path.join(__dirname, "../frontend/admin-analytics.js"), "utf8");
+const scripts = ["admin-report-data.js", "admin-charts.js", "admin-reports.js", "admin-analytics.js"]
+  .map(file => fs.readFileSync(path.join(__dirname, "../frontend", file), "utf8"));
 
 class Element {
   constructor(tag = "div") { this.tag = tag; this.children = []; this.dataset = {}; this.style = {}; this.listeners = {}; this.value = ""; }
@@ -86,7 +87,8 @@ async function boot(options = {}) {
     },
   };
   context.window = context;
-  vm.runInNewContext(script, context);
+  vm.createContext(context);
+  for (const script of scripts) vm.runInContext(script, context);
   await settle();
   return { elements, requests, redirects, store, listeners, context, observers };
 }

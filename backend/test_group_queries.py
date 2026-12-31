@@ -1,10 +1,12 @@
 """Bounded DynamoDB reads must paginate and never silently omit members."""
-import unittest
 import re
+import time
+import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from test_auth import lambda_app as app, FakeGroupTable
+from lambda_test import groups, storage
+from test_auth import FakeGroupTable
 
 
 class GroupQueryTests(unittest.TestCase):
@@ -25,7 +27,7 @@ class GroupQueryTests(unittest.TestCase):
         table.query.side_effect = [{"Items": [{"userId": "a"}], "LastEvaluatedKey": {"groupKey": "a"}},
                                    {"Items": [] , "LastEvaluatedKey": {"groupKey": "b"}},
                                    {"Items": [{"userId": "b"}]}]
-        result = app.query_all(table, IndexName="user-groups", KeyConditionExpression="userId = :user",
+        result = storage.query_all(table, IndexName="user-groups", KeyConditionExpression="userId = :user",
                                ExpressionAttributeValues={":user": "a"})
         self.assertEqual([item["userId"] for item in result], ["a", "b"])
         self.assertEqual(table.query.call_args_list[1].kwargs["ExclusiveStartKey"], {"groupKey": "a"})
@@ -44,27 +46,27 @@ class GroupQueryTests(unittest.TestCase):
                         "UnprocessedKeys": {"groups": {"Keys": keys[:1], "ConsistentRead": True}}}
             return {"Responses": {"groups": keys}}
         table.meta.client.batch_get_item.side_effect = read
-        with patch.object(app.time, "sleep"):
-            result = app.batch_get(table, "groupKey", [str(i) for i in range(205)] + ["0"])
+        with patch.object(time, "sleep"):
+            result = storage.batch_get(table, "groupKey", [str(i) for i in range(205)] + ["0"])
         self.assertEqual(len(result), 205)
         self.assertEqual([len(call["Keys"]) for call in calls], [100, 1, 100, 5])
         self.assertTrue(all(call["ConsistentRead"] for call in calls))
-        self.assertEqual(app.batch_get(table, "groupKey", []), [])
+        self.assertEqual(storage.batch_get(table, "groupKey", []), [])
 
     def test_exhausted_batch_retries_fail_instead_of_returning_partial_roster(self):
         table = Mock()
         table.name = "groups"
         pending = {"groups": {"Keys": [{"groupKey": "a"}], "ConsistentRead": True}}
         table.meta.client.batch_get_item.return_value = {"UnprocessedKeys": pending}
-        with patch.object(app.time, "sleep"), self.assertRaises(RuntimeError):
-            app.batch_get(table, "groupKey", ["a"])
+        with patch.object(time, "sleep"), self.assertRaises(RuntimeError):
+            storage.batch_get(table, "groupKey", ["a"])
         self.assertEqual(table.meta.client.batch_get_item.call_count, 6)
 
     def test_stale_index_membership_is_rechecked_against_removal_tombstone(self):
-        key = app.membership_item_key("g", "removed")
+        key = groups.membership_item_key("g", "removed")
         table = FakeGroupTable({key: {"groupKey": key, "recordType": "removedMembership",
                                      "groupId": "g", "userId": "removed"}})
-        with patch.object(app, "groups_table", return_value=table), \
+        with patch.object(storage, "groups_table", return_value=table), \
              patch.object(table, "query", return_value={"Items": [{"groupKey": key, "recordType": "membership"}]}):
-            self.assertEqual(app.group_memberships("g"), [])
-            self.assertEqual(app.user_memberships("removed"), [])
+            self.assertEqual(groups.group_memberships("g"), [])
+            self.assertEqual(groups.user_memberships("removed"), [])

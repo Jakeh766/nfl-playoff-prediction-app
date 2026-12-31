@@ -1,37 +1,26 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const app = require("./frontend-source.cjs")("app.js");
-const picks = fs.readFileSync(path.join(__dirname, "../frontend/picks.js"), "utf8");
-function section(source, start, end) {
-  const first = source.indexOf(start);
-  const last = source.indexOf(end, first);
-  assert.ok(first >= 0 && last > first, `Missing source section: ${start}`);
-  return source.slice(first, last);
-}
-
-const mode = section(app, "const LOCAL_PREVIEW =", "const LEADERBOARD_PROFILE_PREVIEW =");
-const visibility = section(app, "if (!TEST_MODE && elements.randomizeBracket)", "function createEmptyPicks()");
-const randomize = section(picks, "function randomizeBracket()", "function getConferenceGames(");
+const { load } = require("./frontend-source.cjs");
 
 function boot(environment, hostname, locked = false, sport = "nfl") {
   const classes = new Set();
-  const state = { predictionsLocked: locked, seeds: { sentinel: "saved picks" } };
   let edits = 0;
+  const button = { classList: { add: name => classes.add(name) } };
   const context = vm.createContext({
-    window: { AUTH_CONFIG: { environment }, location: { hostname } },
-    document: { body: { dataset: { page: "picks" } } },
-    elements: { randomizeBracket: { classList: { add: name => classes.add(name) } } },
-    state,
-    IS_NBA: sport === "nba",
+    URLSearchParams,
+    window: { AUTH_CONFIG: { environment }, location: { hostname, search: "?sport=" + sport } },
+    document: { body: { dataset: { page: "picks" } },
+      querySelector: selector => selector === "#randomize-bracket" ? button : null },
     rememberEditor() {},
-    // Stop at the first attempted edit; guarded calls must never reach it.
-    createEmptyDivisionWinners() { edits++; throw new Error("randomize attempted"); },
   });
-  vm.runInContext(mode + visibility + randomize, context);
+  load(context, "sports.js", "teams.js", "app.js", "editor-state.js", "picks.js");
+  const state = vm.runInContext("state", context);
+  state.predictionsLocked = locked;
+  state.seeds = { sentinel: "saved picks" };
+  // Stop at the first attempted edit; guarded calls must never reach it.
+  context.createEmptyDivisionWinners = () => { edits++; throw new Error("randomize attempted"); };
   return { classes, state, context, edits: () => edits };
 }
 
