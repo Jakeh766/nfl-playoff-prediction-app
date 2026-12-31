@@ -710,8 +710,9 @@ const board = (name = 'Alice', total = 30) => ({
 test('group cards show metadata, commissioner role, all members and tied personal ranks safely', () => {
   const { context, node } = boot();
   context.state.groups[0].groupName = '<Crew & friends>';
-  context.state.groupSummaries.g = board();
-  context.state.groupSummaries.g.entries.push({ leaderboardName: 'Tied player', total: 30, regularSeason: 30, playoffs: 0 });
+  const tied = board();
+  tied.entries.push({ leaderboardName: 'Tied player', total: 30, regularSeason: 30, playoffs: 0 });
+  context.state.groupSummaries.g = context.summarizeGroupBoard(tied);
   context.renderGroupCards();
   const card = node('#group-cards').children[0];
   assert.equal(card.children[0].textContent, '<Crew & friends>');
@@ -721,7 +722,7 @@ test('group cards show metadata, commissioner role, all members and tied persona
   assert.equal(card.href, '/groups?group=g');
   context.state.groups[0].isCommissioner = false;
   context.state.groups[0].scoringOption = 'vegas';
-  context.state.groupSummaries.g = board('Alice', null);
+  context.state.groupSummaries.g = context.summarizeGroupBoard(board('Alice', null));
   context.renderGroupCards();
   assert.equal(node('#group-cards').children[0].children[1].textContent, 'NFL + NBA · Upset Edge');
   assert.match(node('#group-cards').children[0].children[2].textContent, /No rank yet/);
@@ -774,6 +775,24 @@ test('the directory shows NFL-only, NBA-only and dual-sport groups in both selec
   }
 });
 
+test('direct links defer other group summaries until the directory opens', async () => {
+  const { context, node } = boot();
+  const groups = [context.state.groups[0], { groupId: 'b', groupName: 'B', sports: ['nfl'] }];
+  const paths = [];
+  context.loadGroupLeaderboard = context.realLoadGroupLeaderboard;
+  context.apiRequest = async path => {
+    if (path === '/api/groups') return { groups };
+    paths.push(path);
+    return path.includes('?view=summary') ? { memberCount: 5, rank: 3 } : board();
+  };
+  await context.refreshGroups('g');
+  assert.deepEqual(paths, ['/api/groups/g/leaderboard']);
+  context.showGroupsDirectory();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(paths, ['/api/groups/g/leaderboard', '/api/groups/b/leaderboard?view=summary']);
+  assert.match(node('#group-cards').children[0].children[2].textContent, /5 members .*Your rank #3/);
+});
+
 test('summary requests use bounded concurrency and one failed board does not hide other groups', async () => {
   const { context } = boot();
   const list = Array.from({ length: 8 }, (_, index) => ({ groupId: `g${index}`, groupName: `Group ${index}`, sports: ['nfl'] }));
@@ -784,13 +803,14 @@ test('summary requests use bounded concurrency and one failed board does not hid
     await new Promise(resolve => setImmediate(resolve));
     active--;
     if (path.includes('/g0/')) throw new Error('Unavailable');
-    return board();
+    assert.match(path, /leaderboard\?view=summary$/);
+    return { memberCount: 2, rank: 1 };
   };
   await context.refreshGroups('');
   assert.equal(peak, 3);
   assert.equal(context.state.groups.length, 8);
   assert.equal(context.state.groupSummaries.g0.failed, true);
-  assert.equal(context.groupCurrentRank(context.state.groupSummaries.g1), 1);
+  assert.equal(context.state.groupSummaries.g1.rank, 1);
 });
 
 test('detail tabs preserve direct links, support arrow keys and return to the directory with browser Back', () => {
@@ -830,7 +850,9 @@ test('detail tabs preserve direct links, support arrow keys and return to the di
 test('stale detail responses cannot repopulate a closed group or a signed-out page', async () => {
   const { context, node } = boot();
   let resolve;
-  context.apiRequest = () => new Promise(done => { resolve = done; });
+  context.apiRequest = path => path.includes('?view=summary')
+    ? Promise.resolve({ memberCount: 2, rank: 1 })
+    : new Promise(done => { resolve = done; });
   const request = context.realLoadGroupLeaderboard('g');
   context.showGroupsDirectory();
   resolve(board());
@@ -843,6 +865,18 @@ test('stale detail responses cannot repopulate a closed group or a signed-out pa
   resolve(board());
   await second;
   assert.equal(context.state.groupLeaderboard, null);
+});
+
+test('late summaries cannot populate a new session', async () => {
+  const { context } = boot();
+  let finish;
+  context.state.activeGroupId = '';
+  context.apiRequest = () => new Promise(resolve => { finish = resolve; });
+  const pending = context.loadDirectorySummaries();
+  context.state.groupSummaries = {};
+  finish({ memberCount: 5, rank: 2 });
+  await pending;
+  assert.deepEqual(context.state.groupSummaries, {});
 });
 
 test('late directory responses and failures leave signed-out pages private', async () => {

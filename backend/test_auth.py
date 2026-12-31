@@ -726,6 +726,42 @@ class PrivateGroupTests(unittest.TestCase):
         self.assertFalse(group["inviteRevoked"])
         self.assertEqual(self.join_invite(group_id, code)["statusCode"], 200)
 
+    def test_summary_uses_same_private_ranks_without_history_forecasts_or_duplicate_reads(self):
+        group_id = json.loads(self.create()["body"])["groupId"]
+        self.join()
+        groups.add_group_membership(group_id, "no-profile")
+        path = f"/api/groups/{group_id}/leaderboard"
+
+        def summary(user="user-123", sport="nfl"):
+            request = event("GET", user, path=path, sport=sport)
+            request["queryStringParameters"]["view"] = "summary"
+            return app.handler(request, None)
+
+        for user, sport, status in ((None, "nfl", 401), ("outsider", "nfl", 403), ("user-123", "nba", 403)):
+            self.assertEqual(summary(user, sport)["statusCode"], status)
+        for compact in (False, True):
+            with patch.object(groups, "get_group", wraps=groups.get_group) as group, \
+                 patch.object(groups, "is_group_member", wraps=groups.is_group_member) as membership, \
+                 patch.object(storage, "batch_get", wraps=storage.batch_get) as batches:
+                if compact:
+                    result = json.loads(summary()["body"])
+                    self.assertEqual(result, {"memberCount": 3, "rank": 2})
+                else:
+                    board = groups.get_group_leaderboard(group_id, "user-123")
+                    self.assertEqual(board["entries"][1]["rank"], 2)
+                group.assert_called_once()
+                membership.assert_called_once()
+                self.assertEqual(sum(call.args[0] is self.profiles for call in batches.call_args_list), 1)
+
+        with patch.dict("os.environ", RESULTS_TABLE="test"), patch("forecast.attach") as forecast, \
+             patch.object(groups, "get_group_history") as history:
+            self.assertEqual(json.loads(summary("no-profile")["body"]), {"memberCount": 3, "rank": None})
+            for score, rank in ((25, 1), (0, None)):
+                self.predictions.items["user-123"]["testScore"] = score
+                self.assertEqual(json.loads(summary()["body"]), {"memberCount": 3, "rank": rank})
+            history.assert_not_called()
+            forecast.assert_not_called()
+
     def test_group_reads_do_not_scan_and_include_members_without_predictions(self):
         group_id = json.loads(self.create()["body"])["groupId"]
         self.join()

@@ -580,13 +580,32 @@ def join_group_by_invite(user_id: str, event: dict) -> dict:
     return public_group(group, user_id)
 
 
-def get_group_leaderboard(group_id: str, user_id: str) -> dict:
+def require_group_member(group_id: str, user_id: str) -> dict:
     group = get_group(group_id)
-    if not group or not is_group_member(group_id, user_id) or SPORT.get() not in group_sports(group):
+    if not group or not is_group_member(group_id, user_id):
         raise PermissionError("Group membership required")
-    members = list_group_members(group_id, user_id)["members"]
-    member_ids = {member["userId"] for member in members}
-    board = leaderboards.build_leaderboard(member_ids, group_scoring_option(group))
+    return group
+
+
+def current_memberships(group_id: str) -> list[dict]:
+    return [item for item in group_memberships(group_id)
+            if item.get("groupId") == group_id and isinstance(item.get("userId"), str)]
+
+
+def get_group_leaderboard(group_id: str, user_id: str, *, summary=False) -> dict:
+    group = require_group_member(group_id, user_id)
+    if SPORT.get() not in group_sports(group):
+        raise PermissionError("Group membership required")
+    memberships = current_memberships(group_id)
+    member_ids = {item["userId"] for item in memberships}
+    roster = leaderboards.load_profiles(member_ids)
+    board = leaderboards.build_leaderboard(member_ids, group_scoring_option(group),
+                                            include_forecast=not summary, profiles_by_key=roster)
+    if summary:
+        rank = next((entry["rank"] for entry in board["entries"] if entry["memberId"] == user_id), None)
+        return {"memberCount": len(member_ids), "rank": rank}
+
+    members = describe_members(group, user_id, memberships, roster)
     board = {**board, "entries": [dict(entry) for entry in board["entries"]]}
     scored = {entry["memberId"]: entry for entry in board["entries"]}
     for member in members:
@@ -680,7 +699,7 @@ def archive_completed_group_seasons() -> dict:
                 members = {item["userId"] for item in group_memberships(group["groupId"])
                            if item.get("joinedAt", cutoff + 1) <= cutoff}
                 mode = group_scoring_option(group, sport)
-                entries = [entry for entry in leaderboards.build_leaderboard(members, mode, history=True, results=results)["entries"]
+                entries = [entry for entry in leaderboards.build_leaderboard(members, mode, include_forecast=False, results=results)["entries"]
                            if entry["memberId"] in members]
                 if not entries:
                     continue
@@ -706,29 +725,19 @@ def archive_completed_group_seasons() -> dict:
 
 
 def list_group_members(group_id: str, user_id: str) -> dict:
-    group = get_group(group_id)
-    if not group or not is_group_member(group_id, user_id):
-        raise PermissionError("Group membership required")
+    group = require_group_member(group_id, user_id)
+    memberships = current_memberships(group_id)
+    roster = leaderboards.load_profiles({item["userId"] for item in memberships})
+    return {"groupId": group_id, "members": describe_members(group, user_id, memberships, roster)}
 
-    memberships = sorted(
-        (
-            item
-            for item in group_memberships(group_id)
-            if item.get("recordType") == "membership"
-            and item.get("groupId") == group_id
-        ),
-        key=lambda item: (item.get("joinedAt", 0), item.get("userId", "")),
-    )
+
+def describe_members(group: dict, user_id: str, memberships: list[dict], roster: dict) -> list[dict]:
     commissioner_id = group_commissioner_id(group, memberships)
-    profiles_by_key = {item["profileKey"]: item for item in storage.batch_get(
-        storage.profiles_table(), "profileKey", [profiles.profile_item_key(item["userId"]) for item in memberships])}
     members = []
     unnamed_number = 0
-    for membership in memberships:
-        member_id = membership.get("userId")
-        if not isinstance(member_id, str):
-            continue
-        profile = profiles_by_key.get(profiles.profile_item_key(member_id))
+    for membership in sorted(memberships, key=lambda item: (item.get("joinedAt", 0), item["userId"])):
+        member_id = membership["userId"]
+        profile = roster.get(member_id)
         if profile and profile.get("leaderboardName"):
             display_name = profile["leaderboardName"]
         else:
@@ -742,7 +751,7 @@ def list_group_members(group_id: str, user_id: str) -> dict:
                 "isCommissioner": member_id == commissioner_id,
             }
         )
-    return {"groupId": group_id, "members": members}
+    return members
 
 
 def transfer_group_commissioner(group_id: str, user_id: str, event: dict) -> dict:

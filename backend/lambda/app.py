@@ -132,7 +132,8 @@ def handle_group_request(method, route, user_id, event):
             invite = groups.get_group_invite if method == "GET" else groups.change_group_invite
             return response(200, invite(group_id, user_id))
         elif resource == "leaderboard" and method == "GET":
-            return response(200, groups.get_group_leaderboard(group_id, user_id))
+            summary = (event.get("queryStringParameters") or {}).get("view") == "summary"
+            return response(200, groups.get_group_leaderboard(group_id, user_id, summary=summary))
     except PermissionError as error:
         return response(403, {"message": str(error)})
     except ValueError as error:

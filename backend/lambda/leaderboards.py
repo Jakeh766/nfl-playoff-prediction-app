@@ -22,15 +22,22 @@ def scoring_result(entry: dict) -> tuple:
     return (entry["total"], entry["regularSeason"], entry["playoffs"])
 
 
-def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = "classic", *, history=False, results=None) -> dict:
-    results = results if results is not None else scoring.load_season_results()
-    profiles_by_key = {
+def load_profiles(member_ids: set[str] | None) -> dict:
+    table = storage.profiles_table()
+    rows = (storage.scan_all(table, ConsistentRead=True) if member_ids is None else
+            storage.batch_get(table, "profileKey", [profiles.profile_item_key(user) for user in member_ids]))
+    return {
         item["profileKey"].removeprefix("user#"): item
-        for item in (storage.scan_all(storage.profiles_table(), ConsistentRead=True) if member_ids is None else
-                     storage.batch_get(storage.profiles_table(), "profileKey", [profiles.profile_item_key(user) for user in member_ids]))
-        if item.get("recordType") == "profile"
-        and item.get("profileKey", "").startswith("user#")
+        for item in rows
+        if item.get("recordType") == "profile" and item.get("profileKey", "").startswith("user#")
     }
+
+
+def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = "classic", *,
+                      include_forecast=True, results=None, profiles_by_key=None) -> dict:
+    results = results if results is not None else scoring.load_season_results()
+    if profiles_by_key is None:
+        profiles_by_key = load_profiles(member_ids)
     entries = []
     forecast_picks = []
     prediction_rows = (storage.scan_all(storage.predictions_table(), ConsistentRead=True) if member_ids is None else
@@ -51,7 +58,8 @@ def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = 
         scores = {mode: scoring.score_prediction(prediction, results, mode)
                   for mode in scoring_modes}
         score = scores[scoring_option]
-        forecast_picks.append(prediction)
+        if include_forecast:
+            forecast_picks.append(prediction)
         entries.append(
             {
                 "leaderboardName": profile["leaderboardName"],
@@ -67,7 +75,7 @@ def build_leaderboard(member_ids: set[str] | None = None, scoring_option: str = 
         )
 
     forecast_info = None
-    if entries and not history and os.environ.get("RESULTS_TABLE"):
+    if entries and include_forecast and os.environ.get("RESULTS_TABLE"):
         try:
             import forecast
             forecast_info = forecast.attach(storage.results_table(), SPORT.get(), results, entries, forecast_picks,

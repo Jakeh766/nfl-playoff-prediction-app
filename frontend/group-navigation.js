@@ -16,6 +16,17 @@ function groupDisplaySport(group) {
   return sports.includes(SPORT) ? SPORT : sports[0];
 }
 
+async function loadGroupSummary(group) {
+  const path = `/api/groups/${encodeURIComponent(group.groupId)}/leaderboard?view=summary`;
+  const data = await apiRequest(path, { sport: groupDisplaySport(group) });
+  // A server still running the previous API may return the full board during deployment.
+  return data.members ? summarizeGroupBoard(data) : data;
+}
+
+function summarizeGroupBoard(board) {
+  return { memberCount: board.members.length, rank: groupCurrentRank(board) };
+}
+
 function singleNavigationGroup() {
   return state.signedIn && state.groupsLoaded && state.groups.length === 1 ? state.groups[0] : null;
 }

@@ -131,7 +131,7 @@ class ForecastTests(unittest.TestCase):
             self.assertNotIn("user-a", str(public))
             private = leaderboards.build_leaderboard({"user-a"}, "vegas", results=results)
             self.assertEqual(private["entries"][0]["scores"]["vegas"]["winProbability"], 100)
-            history = leaderboards.build_leaderboard({"user-a"}, history=True, results=results)
+            history = leaderboards.build_leaderboard({"user-a"}, include_forecast=False, results=results)
             self.assertNotIn("forecast", history)
             self.assertEqual(table.get_item.call_count, 2)
 

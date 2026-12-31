@@ -144,7 +144,6 @@ async function submitGroupCompetition(event, setting) {
     if (setting === "name") {
       group.groupName = updated.groupName;
       if (state.groupLeaderboard) state.groupLeaderboard.groupName = updated.groupName;
-      if (state.groupSummaries?.[group.groupId]) state.groupSummaries[group.groupId].groupName = updated.groupName;
       elements.activeGroupName.textContent = updated.groupName;
       elements.deleteGroup?.setAttribute("aria-label", `Delete ${updated.groupName}`);
       document.getElementById("group-settings-name").textContent = updated.groupName;

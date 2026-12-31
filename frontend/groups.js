@@ -4,6 +4,7 @@ const GROUP_VIEWS = ["standings", "history"];
 let groupsRequest = 0;
 let groupDetailRequest = 0;
 let groupNavigationRequest = 0;
+let loadingSummaries;
 
 function groupMetadata(group) {
   const sports = group.sports || ["nfl"];
@@ -39,8 +40,8 @@ function renderGroupCards() {
     const summary = state.groupSummaries?.[group.groupId];
     const stats = document.createElement("p");
     stats.className = "group-card-stats";
-    const count = summary?.members?.length;
-    const rank = groupCurrentRank(summary);
+    const count = summary?.memberCount;
+    const rank = summary?.rank;
     stats.textContent = summary?.failed ? "Standings unavailable · Open group to retry"
       : summary ? `${count} ${count === 1 ? "member" : "members"} · ${groupDisplaySport(group).toUpperCase()}: ${rank ? `Your rank #${rank}` : "No rank yet"}`
       : "Loading members and rank…";
@@ -96,6 +97,7 @@ function showGroupsDirectory(updateUrl = true) {
   if (updateUrl) window.history.pushState({}, "", groupPageUrl());
   renderGroups();
   elements.groupCards?.querySelector("a")?.focus();
+  loadDirectorySummaries();
 }
 
 function initializeGroupsPage() {
@@ -261,7 +263,7 @@ async function loadGroupLeaderboard(groupId = state.activeGroupId) {
     );
     if (!state.signedIn || state.activeGroupId !== groupId || request !== groupDetailRequest) return;
     state.groupLeaderboard = leaderboard;
-    state.groupSummaries[groupId] = leaderboard;
+    state.groupSummaries[groupId] = summarizeGroupBoard(leaderboard);
     renderGroupCards();
     renderGroupLeaderboard();
   } catch (error) {
@@ -348,6 +350,29 @@ function renderGroupHistory(failed = false) {
   }
 }
 
+// Keep at most three summary requests in flight, and defer other groups on direct links.
+async function loadDirectorySummaries() {
+  const summaries = state.groupSummaries;
+  if (!state.groupsLoaded || summaries === loadingSummaries) return;
+  loadingSummaries = summaries;
+  const queue = state.groups.filter(group => !summaries[group.groupId]);
+  const current = () => state.signedIn && summaries === state.groupSummaries;
+  async function loadNext() {
+    while (queue.length && !state.activeGroupId && current()) {
+      const group = queue.shift();
+      const summary = await loadGroupSummary(group).catch(() => ({ failed: true }));
+      if (!current()) return;
+      summaries[group.groupId] ??= summary;
+      renderGroupCards();
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(3, queue.length) }, loadNext));
+  } finally {
+    if (loadingSummaries === summaries) loadingSummaries = null;
+  }
+}
+
 async function refreshGroups(preferredGroupId = new URLSearchParams(window.location.search).get("group") || "") {
   const request = ++groupsRequest;
   const navigation = groupNavigationRequest;
@@ -381,23 +406,9 @@ async function refreshGroups(preferredGroupId = new URLSearchParams(window.locat
         return;
       }
       await loadGroupLeaderboard(state.activeGroupId);
+    } else {
+      await loadDirectorySummaries();
     }
-    // Bound parallel reads; each board supplies both member count and personal rank.
-    const queue = state.groups.filter(group => !state.groupSummaries[group.groupId]);
-    await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
-      while (queue.length && state.signedIn && request === groupsRequest) {
-        const group = queue.shift();
-        let summary;
-        try {
-          summary = await apiRequest(`/api/groups/${encodeURIComponent(group.groupId)}/leaderboard`, { sport: groupDisplaySport(group) });
-        } catch {
-          summary = { failed: true };
-        }
-        if (!state.signedIn || request !== groupsRequest) return;
-        if (!state.groupSummaries[group.groupId]) state.groupSummaries[group.groupId] = summary;
-        renderGroupCards();
-      }
-    }));
   } catch (error) {
     if (!state.signedIn || request !== groupsRequest) return;
     state.groups = [];
