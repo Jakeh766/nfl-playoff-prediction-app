@@ -73,7 +73,7 @@ function boot() {
     apiRequest: async (...args) => { context.requests.push(args); return {}; }, requests: [],
     showToast: text => { context.toast = text; }, FINAL_NAME: 'Super Bowl',
   });
-  load(context, 'standings.js', 'leaderboard-table.js', 'leaderboard.js', 'group-navigation.js',
+  load(context, 'group-navigation.js', 'standings.js', 'bracket.js', 'public-bracket.js', 'leaderboard-table.js',
     'group-actions.js', 'group-members.js', 'group-settings.js', 'groups.js');
   node('#group-settings-panel').style = { setProperty() {} };
   context.realLoadGroupLeaderboard = context.loadGroupLeaderboard;
@@ -794,6 +794,7 @@ test('direct links defer other group summaries until the directory opens', async
 test('home previews request only the selected sport and show personal summary ranks', async () => {
   const { context, node } = boot();
   context.PAGE = 'home';
+  load(context, 'leaderboard.js');
   context.state.groups.push({ groupId: 'nba', sports: ['nba'] });
   context.apiRequest = async (path, options) => {
     context.requests.push([path, options.sport]);

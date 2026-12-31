@@ -133,10 +133,13 @@ authentication flows. Commissioner identity appears in the group header.
 
 The directory merges the existing NFL and NBA membership responses by group ID.
 Cards show sports, scoring mode, commissioner role, member count, and personal
-rank for the selected sport (or the group's supported sport). Up to three board
-reads run concurrently to fill in counts and ranks using the existing API;
-failed summaries keep their cards visible with a retry prompt. No new backend
-endpoint or stored group field is required.
+rank for the selected sport (or the group's supported sport). The directory and home
+page request `GET /api/groups/{groupId}/leaderboard?view=summary` with the
+appropriate sport. This returns only `memberCount` and the signed-in member's
+`rank` (null when unranked), using the same membership checks and scoring as
+the full board. It skips forecasts and history. The directory limits reads to
+three at a time and keeps failed cards visible. Opening a group directly defers
+other summaries until the directory opens.
 
 Group details use `?group=<id>` and optional `&view=history`.
 The default view is Standings. Main Groups navigation uses an ordinary link on
